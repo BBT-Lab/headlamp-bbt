@@ -45,6 +45,11 @@ const MESSAGES = {
     dual: '排队时长 (Queue Time)',
     en: 'Queue Time',
   },
+  colQueueReason: {
+    zh: '排队原因',
+    dual: '排队原因 (Queue Reason)',
+    en: 'Queue Reason',
+  },
   noQueuedJobs: {
     zh: '当前没有排队中的作业。',
     en: 'No queued jobs.',
@@ -57,9 +62,9 @@ const MESSAGES = {
     zh: '提交时间',
     en: 'Submitted at',
   },
-  schedulingReason: {
-    zh: '调度状态',
-    en: 'Scheduling status',
+  originalSchedulingReason: {
+    zh: '调度器原文',
+    en: 'Scheduler message',
   },
   podGroupLabel: {
     zh: '容器组集合',
@@ -127,13 +132,13 @@ const MESSAGES = {
     zh: '上限',
     en: 'Limit',
   },
-  phasePending: {
-    zh: '等待中',
-    en: 'Pending',
+  noSchedulingReason: {
+    zh: '调度器尚未报告原因',
+    en: 'No reason reported by the scheduler',
   },
-  phaseInqueue: {
-    zh: '排队中',
-    en: 'Inqueue',
+  waitingForAllocation: {
+    zh: '已入队，等待调度',
+    en: 'Queued, awaiting scheduling',
   },
   targetNodeLabel: {
     zh: '节点',
