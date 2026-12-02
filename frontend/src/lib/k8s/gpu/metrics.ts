@@ -32,7 +32,16 @@ export const fields = {
   temperature: 'DCGM_FI_DEV_GPU_TEMP',
   power: 'DCGM_FI_DEV_POWER_USAGE',
 } as const;
+export const vgpuSharedCountMetric = 'volcano_vgpu_device_shared_number';
 export type MetricField = keyof typeof fields;
+const measurementLimits: Record<MetricField, number> = {
+  utilization: 100,
+  engineActive: 1,
+  memoryUsed: 1e9,
+  memoryFree: 1e9,
+  temperature: 200,
+  power: 1e6,
+};
 export type Sample = [number, string];
 export interface Series {
   metric: Record<string, string>;
@@ -58,15 +67,7 @@ export interface Scope {
 // DCGM uses large sentinel values for unsupported fields. Never chart those as measurements.
 export function measurement(field: MetricField, raw: string): number | undefined {
   const value = Number(raw);
-  const max = {
-    utilization: 100,
-    engineActive: 1,
-    memoryUsed: 1e9,
-    memoryFree: 1e9,
-    temperature: 200,
-    power: 1e6,
-  };
-  return raw.trim() && Number.isFinite(value) && value >= 0 && value <= max[field]
+  return raw.trim() && Number.isFinite(value) && value >= 0 && value <= measurementLimits[field]
     ? value
     : undefined;
 }
@@ -155,13 +156,28 @@ export function selector(
   return `{__name__=~"${names}"${cluster}}`;
 }
 
-export function freshQuery(config: ConnectionConfig): string {
-  // Check source timestamps before any function can replace them with the evaluation time.
-  // Match the metric name explicitly when joining branches, retaining every metric for one GPU.
-  return Object.values(fields)
-    .map(name => {
-      const metric = selector(config, [name]);
-      return `(${metric} and (timestamp(${metric}) > time() - 120))`;
+/** 只接受最近两分钟采集的原始样本。 */
+export function freshMetricQuery(metric: string): string {
+  return `(${metric} and (timestamp(${metric}) > time() - 120))`;
+}
+
+/** 保留同一设备的各类指标，用指标名区分查询分支。 */
+export function freshQuery(config: ConnectionConfig, names: string[] = Object.values(fields)) {
+  return names.map(name => freshMetricQuery(selector(config, [name]))).join(' or on (__name__) ');
+}
+
+/** 历史趋势按设备身份合并重复采集，显存用量保留工作负载归属供空闲时长使用。 */
+export function gpuHistoryQuery(config: ConnectionConfig): string {
+  const deviceLabels =
+    '__name__,Hostname,hostname,node,kubernetes_node,UUID,uuid,GPU_UUID,pci_bus_id,GPU_I_ID,GPU_I_PROFILE';
+  const chartFields = ['utilization', 'engineActive', 'memoryFree'] as const;
+  const charts = chartFields
+    .map(field => {
+      const samples = freshMetricQuery(selector(config, [fields[field]]));
+      return `((${samples} >= 0) <= ${measurementLimits[field]})`;
     })
     .join(' or on (__name__) ');
+  return `max by (${deviceLabels}) (${charts}) or on (__name__) ${freshQuery(config, [
+    fields.memoryUsed,
+  ])}`;
 }
