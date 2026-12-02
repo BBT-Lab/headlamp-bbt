@@ -14,8 +14,10 @@
  * limitations under the License.
  */
 
+import CertificateSigningRequest from './certificateSigningRequest';
 import ClusterRole from './clusterRole';
 import ClusterRoleBinding from './clusterRoleBinding';
+import ClusterTrustBundle from './clusterTrustBundle';
 import CompositePodGroup from './compositePodGroup';
 import ConfigMap from './configMap';
 import ControllerRevision from './controllerRevision';
@@ -38,6 +40,8 @@ import JobSet from './jobSet';
 import LeaderWorkerSet from './leaderWorkerSet';
 import { Lease } from './lease';
 import { LimitRange } from './limitRange';
+import MutatingAdmissionPolicy from './mutatingAdmissionPolicy';
+import MutatingAdmissionPolicyBinding from './mutatingAdmissionPolicyBinding';
 import Namespace from './namespace';
 import NetworkPolicy from './networkpolicy';
 import Node from './node';
@@ -51,6 +55,7 @@ import ReplicaSet from './replicaSet';
 import ResourceClaim from './resourceClaim';
 import ResourceClaimTemplate from './resourceClaimTemplate';
 import ResourceQuota from './resourceQuota';
+import ResourceSlice from './resourceSlice';
 import Role from './role';
 import RoleBinding from './roleBinding';
 import { RuntimeClass } from './runtime';
@@ -67,6 +72,8 @@ import VolumeAttributesClass from './volumeAttributesClass';
 export const ResourceClasses = {
   ClusterRole,
   ClusterRoleBinding,
+  CertificateSigningRequest,
+  ClusterTrustBundle,
   ConfigMap,
   ControllerRevision,
   get CustomResourceDefinition() {
@@ -81,6 +88,8 @@ export const ResourceClasses = {
   EndpointSlice,
   LimitRange,
   Lease,
+  MutatingAdmissionPolicy,
+  MutatingAdmissionPolicyBinding,
   ResourceQuota,
   get HorizontalPodAutoscaler() {
     return HPA;
@@ -103,6 +112,7 @@ export const ResourceClasses = {
   ReplicaSet,
   ResourceClaim,
   ResourceClaimTemplate,
+  ResourceSlice,
   Role,
   RoleBinding,
   RuntimeClass,

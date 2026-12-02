@@ -52,7 +52,7 @@ func (c *Config) validateRancher() error {
 	}
 
 	if c.UnsafeUseServiceAccountToken || c.InsecureSsl || c.OidcSkipTLSVerify ||
-		c.KubeConfigPath != "" || c.EnableDynamicClusters || c.EnableClusterInventory ||
+		c.KubeConfigPath != "" || c.EnableDynamicClusters || c.discoveryEnabled() ||
 		c.ProxyAuthEnabled || c.OidcUseTokenBroadcast || c.OidcValidatorIdpIssuerURL != "" || c.OidcValidatorClientID != "" {
 		return errors.New("rancher requires verified TLS and exclusive user session authentication")
 	}

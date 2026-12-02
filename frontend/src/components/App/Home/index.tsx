@@ -21,9 +21,11 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDispatch } from 'react-redux';
 import { useHistory, useLocation } from 'react-router-dom';
-import { setupBackstageMessageReceiver } from '../../../helpers/backstageMessageReceiver';
 import { useAutoConnectClusters } from '../../../helpers/clusterAutoConnect';
-import { isBackstage } from '../../../helpers/isBackstage';
+import {
+  getClusterSource,
+  hasConfiguredClusterSources,
+} from '../../../helpers/clusterPresentation';
 import { isElectron } from '../../../helpers/isElectron';
 import { useClustersConf, useClustersVersion } from '../../../lib/k8s';
 import { Cluster } from '../../../lib/k8s/cluster';
@@ -36,6 +38,7 @@ import { PageGrid } from '../../common/Resource';
 import SectionBox from '../../common/SectionBox';
 import { useLocalStorageState } from '../../globalSearch/useLocalStorageState';
 import ProjectList from '../../project/ProjectList';
+import ClusterSourceTabs from './ClusterSourceTabs';
 import ClusterTable from './ClusterTable';
 import { ENABLE_RECENT_CLUSTERS } from './config';
 import { getCustomClusterNames } from './customClusterNames';
@@ -43,22 +46,26 @@ import RecentClusters from './RecentClusters';
 
 export default function Home() {
   const history = useHistory();
-  const location = useLocation();
+  const location = useLocation<{ fromAuthChooser?: boolean }>();
   const authorizedClusters = useClustersConf();
   const clusters = useVisibleClustersConf();
   const hasHiddenClusters = Object.values(authorizedClusters || {}).some(
     cluster => cluster.meta_data?.hideByDefault === true
   );
+  const sources = useTypedSelector(state => state.config.clusterSources);
+  // Keep users on the chooser when they leave a cluster's auth screen.
+  const fromAuthChooser = location.state?.fromAuthChooser;
 
   if (!hasHiddenClusters && !isElectron() && clusters && Object.keys(clusters).length === 1) {
     const cluster = Object.keys(clusters)[0];
     const isLogout = new URLSearchParams(location.search).get('logout') === 'true';
     if (isLogout) {
       history.push(createRouteURL('login', { cluster }) + '?logout=true');
-    } else {
+      return null;
+    } else if (!fromAuthChooser && !hasConfiguredClusterSources(sources)) {
       history.push(createRouteURL('cluster', { cluster }));
+      return null;
     }
-    return null;
   }
 
   return (
@@ -140,6 +147,7 @@ function HomeComponent(props: HomeComponentProps) {
   const { clusters, hasHiddenClusters } = props;
   const dispatch = useDispatch();
   const showAll = useTypedSelector(state => state.config.showAllClusters ?? false);
+  const sources = useTypedSelector(state => state.config.clusterSources);
   const [customNameClusters, setCustomNameClusters] = React.useState(
     getCustomClusterNames(clusters)
   );
@@ -169,13 +177,6 @@ function HomeComponent(props: HomeComponentProps) {
   const warningLabels = useWarningSettingsPerCluster(clusterNames);
 
   React.useEffect(() => {
-    if (isBackstage()) {
-      window.parent.postMessage({ type: 'HEADLAMP_READY' }, '*');
-      return setupBackstageMessageReceiver();
-    }
-  }, []);
-
-  React.useEffect(() => {
     setCustomNameClusters(currentNames => {
       if (isEqual(currentNames, getCustomClusterNames(clusters))) {
         return currentNames;
@@ -188,21 +189,41 @@ function HomeComponent(props: HomeComponentProps) {
     () => (
       <>
         {ENABLE_RECENT_CLUSTERS && (
-          <RecentClusters clusters={Object.values(customNameClusters)} onButtonClick={() => {}} />
+          <RecentClusters
+            clusters={Object.values(customNameClusters)}
+            sourceViews={sources}
+            onButtonClick={() => {}}
+          />
         )}
-        <ClusterTable
-          customNameClusters={customNameClusters}
-          versions={versions}
-          errors={errors}
-          warningLabels={warningLabels}
-          clusters={clusters}
-          connectedClusterNames={connectedClusters}
-          onConnectCluster={handleConnectCluster}
-        />
+        <ClusterSourceTabs
+          clusters={customNameClusters}
+          sources={sources ?? []}
+          loading={clusters === null}
+        >
+          {source => (
+            <ClusterTable
+              key={source?.id || 'all'}
+              source={source}
+              sourceViews={sources}
+              customNameClusters={
+                source
+                  ? customNameClusters.filter(cluster => getClusterSource(cluster) === source.id)
+                  : customNameClusters
+              }
+              versions={versions}
+              errors={errors}
+              warningLabels={warningLabels}
+              clusters={clusters}
+              connectedClusterNames={connectedClusters}
+              onConnectCluster={handleConnectCluster}
+            />
+          )}
+        </ClusterSourceTabs>
       </>
     ),
     [
       customNameClusters,
+      sources,
       errors,
       versions,
       warningLabels,
@@ -222,7 +243,7 @@ function HomeComponent(props: HomeComponentProps) {
               label={
                 <>
                   <Icon icon="mdi:hexagon-multiple-outline" />
-                  <Typography>{t('All Clusters')}</Typography>
+                  <Typography>{t('Clusters')}</Typography>
                 </>
               }
               sx={{

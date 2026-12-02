@@ -42,6 +42,12 @@ import { getXtermTheme } from './xtermTheme';
 const decoder = new TextDecoder('utf-8');
 const encoder = new TextEncoder();
 
+/**
+ * How often an open terminal socket sends a keepalive frame. Matches the
+ * multiplexer's heartbeat interval in the backend.
+ */
+const KEEPALIVE_INTERVAL = 30 * 1000;
+
 enum Channel {
   StdIn = 0,
   StdOut,
@@ -121,7 +127,7 @@ export default function Terminal(props: TerminalProps) {
     });
 
     xterm.onResize(size => {
-      send(4, `{"Width":${size.cols},"Height":${size.rows}}`);
+      sendResize(size.cols, size.rows);
     });
 
     // Allow copy/paste in terminal
@@ -179,6 +185,10 @@ export default function Terminal(props: TerminalProps) {
     socket.send(buffer);
   }
 
+  function sendResize(cols: number, rows: number) {
+    send(Channel.Resize, `{"Width":${cols},"Height":${rows}}`);
+  }
+
   function onData(xtermc: XTerminalConnected, bytes: ArrayBuffer) {
     if (!execOrAttachRef.current) return;
     const xterm = xtermc.xterm;
@@ -195,11 +205,11 @@ export default function Terminal(props: TerminalProps) {
 
     // to check if we are connecting to the socket for the first time
     let firstConnect = false;
-    // Send resize command to server once connection is establised.
+    // Send resize command to server once connection is established.
     if (!xtermc.connected) {
       xterm.clear();
       (async function () {
-        send(4, `{"Width":${xterm.cols},"Height":${xterm.rows}}`);
+        sendResize(xterm.cols, xterm.rows);
       })();
       // On server error, don't set it as connected
       if (channel !== Channel.ServerError) {
@@ -226,7 +236,7 @@ export default function Terminal(props: TerminalProps) {
       return;
     }
     if (isAttach) {
-      // in case of attach if we didn't recieve any data from the process we should notify the user that if any data comes
+      // in case of attach if we didn't receive any data from the process we should notify the user that if any data comes
       // we will be showing it in the terminal
       if (firstConnect && !text) {
         text =
@@ -355,7 +365,19 @@ export default function Terminal(props: TerminalProps) {
 
       window.addEventListener('resize', handler);
 
+      // Proxies and load balancers in front of Headlamp may close a WebSocket
+      // that stays quiet for too long, which kills an idle shell. Browsers
+      // can't send ping frames, so periodically re-send the current terminal
+      // size instead. The API server treats an unchanged size as a no-op.
+      const keepAlive = setInterval(() => {
+        const xterm = xtermRef.current?.xterm;
+        if (xterm) {
+          sendResize(xterm.cols, xterm.rows);
+        }
+      }, KEEPALIVE_INTERVAL);
+
       return function cleanup() {
+        clearInterval(keepAlive);
         xtermRef.current?.xterm.dispose();
         execOrAttachRef.current?.cancel();
         execOrAttachRef.current = null;
@@ -572,7 +594,7 @@ export default function Terminal(props: TerminalProps) {
       >
         <div
           id="xterm-container"
-          ref={x => setTerminalContainerRef(x)}
+          ref={setTerminalContainerRef}
           onContextMenu={isDesktopApp ? handleContextMenu : undefined}
           style={{
             flex: 1,

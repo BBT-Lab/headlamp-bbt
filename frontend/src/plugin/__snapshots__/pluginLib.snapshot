@@ -510,8 +510,10 @@
   "Iconify": "Present",
   "K8s": {
     "ResourceClasses": {
+      "CertificateSigningRequest": [Function],
       "ClusterRole": [Function],
       "ClusterRoleBinding": [Function],
+      "ClusterTrustBundle": [Function],
       "CompositePodGroup": [Function],
       "ConfigMap": [Function],
       "ControllerRevision": [Function],
@@ -535,6 +537,8 @@
       "LeaderWorkerSet": [Function],
       "Lease": [Function],
       "LimitRange": [Function],
+      "MutatingAdmissionPolicy": [Function],
+      "MutatingAdmissionPolicyBinding": [Function],
       "Namespace": [Function],
       "NetworkPolicy": [Function],
       "Node": [Function],
@@ -548,6 +552,7 @@
       "ResourceClaim": [Function],
       "ResourceClaimTemplate": [Function],
       "ResourceQuota": [Function],
+      "ResourceSlice": [Function],
       "Role": [Function],
       "RoleBinding": [Function],
       "RuntimeClass": [Function],
@@ -561,6 +566,9 @@
       "VolumeAttributesClass": [Function],
       "Workload": [Function],
     },
+    "certificateSigningRequest": {
+      "default": [Function],
+    },
     "cluster": {
       "HEADLAMP_ALLOWED_NAMESPACES": "headlamp.allowed-namespaces",
       "KubeObject": [Function],
@@ -570,6 +578,9 @@
       "default": [Function],
     },
     "clusterRoleBinding": {
+      "default": [Function],
+    },
+    "clusterTrustBundle": {
       "default": [Function],
     },
     "compositePodGroup": {
@@ -604,6 +615,7 @@
       "useEventListForClusters": [Function],
       "useEventWarningList": [Function],
     },
+    "getResourceClass": [Function],
     "getVersion": [Function],
     "ingress": {
       "default": [Function],
@@ -634,6 +646,7 @@
         "eks.amazonaws.com/nodegroup",
         "kops.k8s.io/instancegroup",
         "cluster.x-k8s.io/deployment-name",
+        "karpenter.sh/nodepool",
       ],
       "default": [Function],
     },
@@ -686,6 +699,9 @@
       "getResourceClaimState": [Function],
     },
     "resourceClaimTemplate": {
+      "default": [Function],
+    },
+    "resourceSlice": {
       "default": [Function],
     },
     "role": {
@@ -856,12 +872,14 @@
   "clusterAction": [Function],
   "default": [Function],
   "getHeadlampAPIHeaders": [Function],
+  "getPluginTranslation": [Function],
   "registerAddClusterProvider": [Function],
   "registerAppBarAction": [Function],
   "registerAppLogo": [Function],
   "registerAppTheme": [Function],
   "registerClusterChooser": [Function],
   "registerClusterEmptyState": [Function],
+  "registerClusterProviderDeleteHandler": [Function],
   "registerClusterProviderDialog": [Function],
   "registerClusterProviderMenuItem": [Function],
   "registerClusterStatus": [Function],

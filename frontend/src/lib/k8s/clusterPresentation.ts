@@ -22,6 +22,7 @@
  * 日期：2026-11-22
  */
 
+import { getClusterDisplayName } from '../../helpers/clusterPresentation';
 import type { Cluster } from './cluster';
 
 /**
@@ -32,7 +33,7 @@ import type { Cluster } from './cluster';
  * :returns: 界面显示名。
  */
 export function clusterDisplayName(cluster?: Cluster, fallback = ''): string {
-  return cluster?.meta_data?.rancherDisplayName || cluster?.name || fallback;
+  return cluster ? getClusterDisplayName(cluster) : fallback;
 }
 
 /**
