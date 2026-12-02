@@ -30,18 +30,29 @@ import { useTranslation } from 'react-i18next';
 import { generatePath } from 'react-router';
 import { useHistory } from 'react-router-dom';
 import { getClusterAppearanceFromMeta } from '../../helpers/clusterAppearance';
+import {
+  ClusterLabel,
+  getClusterDisplayName,
+  getClusterSearchText,
+} from '../../helpers/clusterPresentation';
 import { isElectron } from '../../helpers/isElectron';
 import { getRecentClusters, setRecentCluster } from '../../helpers/recentClusters';
+import { useClusterPresentation } from '../../helpers/useClusterPresentation';
 import { useSelectedClusters } from '../../lib/k8s';
 import { Cluster } from '../../lib/k8s/cluster';
-import { clusterDisplayName } from '../../lib/k8s/clusterPresentation';
 import { useVisibleClustersConf } from '../../lib/k8s/useClusterPresentation';
 import { createRouteURL } from '../../lib/router/createRouteURL';
 import { getCluster, getClusterPrefixedPath } from '../../lib/util';
 import ClusterBadge from '../Sidebar/ClusterBadge';
 
-function ClusterListItem(props: { cluster: Cluster; onClick: () => void; selected?: boolean }) {
-  const { cluster, selected, onClick } = props;
+function ClusterListItem(props: {
+  cluster: Cluster;
+  /** Name and source summary to show for the cluster. */
+  label: ClusterLabel;
+  onClick: () => void;
+  selected?: boolean;
+}) {
+  const { cluster, label, selected, onClick } = props;
   const { t } = useTranslation();
   const appearance = getClusterAppearanceFromMeta(cluster?.name || '');
 
@@ -58,7 +69,8 @@ function ClusterListItem(props: { cluster: Cluster; onClick: () => void; selecte
       })}
     >
       <ClusterBadge
-        name={clusterDisplayName(cluster)}
+        name={label.name}
+        secondary={label.secondary}
         icon={appearance.icon}
         accentColor={appearance.accentColor}
       />
@@ -88,6 +100,7 @@ function ClusterChooserPopup(props: ChooserPopupPros) {
   const { anchor, onClose, ...otherProps } = props;
   const [filter, setFilter] = React.useState('');
   const clusters = useVisibleClustersConf();
+  const { sources, getLabel } = useClusterPresentation();
   const history = useHistory();
   const theme = useTheme();
   const isSmallScreen = useMediaQuery(theme.breakpoints.down('sm'));
@@ -112,7 +125,10 @@ function ClusterChooserPopup(props: ChooserPopupPros) {
     let allClusters = Object.values(clusters || {});
     if (filter !== '') {
       allClusters = allClusters.filter(cluster =>
-        clusterDisplayName(cluster).toLowerCase().includes(filter.toLowerCase())
+        [getClusterSearchText(cluster, sources), getLabel(cluster).text]
+          .join(' ')
+          .toLowerCase()
+          .includes(filter.toLowerCase())
       );
     }
 
@@ -141,7 +157,7 @@ function ClusterChooserPopup(props: ChooserPopupPros) {
         return 1;
       }
 
-      return 0;
+      return recentClustersNames.indexOf(a.name) - recentClustersNames.indexOf(b.name);
     });
 
     clustersToShow.sort((a, b) => {
@@ -151,12 +167,12 @@ function ClusterChooserPopup(props: ChooserPopupPros) {
         return 1;
       }
 
-      return clusterDisplayName(a).localeCompare(clusterDisplayName(b));
+      return getClusterDisplayName(a).localeCompare(getClusterDisplayName(b));
     });
 
     return [recentClusters, clustersToShow];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clusters, selectedClusters.join(','), filter]);
+  }, [clusters, selectedClusters.join(','), filter, sources, getLabel]);
 
   React.useEffect(() => {
     setActiveDescendantIndex(-1);
@@ -322,17 +338,21 @@ function ClusterChooserPopup(props: ChooserPopupPros) {
                 <ClusterListItem
                   key={`recent_cluster_${cluster.name}`}
                   cluster={cluster}
+                  label={getLabel(cluster)}
                   onClick={() => selectCluster(cluster)}
                   selected={cluster.name === getActiveDescendantCluster()?.name}
                 />
               ))}
             </>
           )}
-          {clustersToShow.length > 0 && recentClusters.length > 0 && <Divider role="separator" />}
+          {clustersToShow.length > 0 && recentClusters.length > 0 && (
+            <Divider role="presentation" />
+          )}
           {clustersToShow.map(cluster => (
             <ClusterListItem
               key={`cluster_button_${cluster.name}`}
               cluster={cluster}
+              label={getLabel(cluster)}
               onClick={() => selectCluster(cluster)}
               selected={cluster.name === getActiveDescendantCluster()?.name}
             />

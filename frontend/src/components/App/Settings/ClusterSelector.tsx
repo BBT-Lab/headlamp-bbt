@@ -24,21 +24,17 @@ import { FormControl, InputLabel, MenuItem, Select } from '@mui/material';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router-dom';
-import type { Cluster } from '../../../lib/k8s/cluster';
-import { clusterDisplayName } from '../../../lib/k8s/clusterPresentation';
+import { useClusterPresentation } from '../../../helpers/useClusterPresentation';
+import ClusterBadge from '../../Sidebar/ClusterBadge';
 
 export interface ClusterSelectorProps {
   currentCluster?: string;
   clusters: string[];
-  clusterConfig?: Record<string, Cluster> | null;
 }
 
-const ClusterSelector: React.FC<ClusterSelectorProps> = ({
-  currentCluster = '',
-  clusters,
-  clusterConfig,
-}) => {
+const ClusterSelector: React.FC<ClusterSelectorProps> = ({ currentCluster = '', clusters }) => {
   const history = useHistory();
+  const { getLabel } = useClusterPresentation();
   const { t } = useTranslation('glossary');
 
   return (
@@ -48,7 +44,7 @@ const ClusterSelector: React.FC<ClusterSelectorProps> = ({
         labelId="settings--cluster-selector"
         value={currentCluster}
         onChange={event => {
-          history.replace(`/settings/cluster?c=${event.target.value}`);
+          history.replace(`/settings/cluster?c=${encodeURIComponent(event.target.value)}`);
         }}
         label={t('glossary|Cluster')}
         autoWidth
@@ -56,7 +52,10 @@ const ClusterSelector: React.FC<ClusterSelectorProps> = ({
       >
         {clusters.map(clusterName => (
           <MenuItem key={clusterName} value={clusterName}>
-            {clusterDisplayName(clusterConfig?.[clusterName], clusterName)}
+            <ClusterBadge
+              name={getLabel(clusterName).name}
+              secondary={getLabel(clusterName).secondary}
+            />
           </MenuItem>
         ))}
       </Select>

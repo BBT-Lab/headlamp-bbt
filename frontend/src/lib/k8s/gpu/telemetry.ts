@@ -27,11 +27,14 @@ import { type ConnectionConfig, defaultConfig, queryPath } from './config';
 import { discoverSources } from './discovery';
 import {
   fields,
+  freshMetricQuery,
   freshQuery,
   type Gpu,
+  gpuHistoryQuery,
   identity,
   normalize,
   type Series,
+  vgpuSharedCountMetric,
   workload,
 } from './metrics';
 import { gpuWorkloads, type PhysicalGpu, physicalGpus } from './summary';
@@ -48,11 +51,15 @@ export interface GpuTelemetry {
   sampledAt: number;
 }
 
-export interface GpuRange {
+interface GpuSeriesRange {
   series: Series[];
   start: number;
   end: number;
   step: number;
+}
+
+export interface GpuRange extends GpuSeriesRange {
+  shared: GpuSeriesRange;
 }
 
 /** 通过所选集群的API代理读取指标。 */
@@ -132,8 +139,7 @@ export async function loadGpuTelemetry(
         cluster,
         config,
         new URLSearchParams({
-          query:
-            'max by(NodeName,devID) (volcano_vgpu_device_shared_number and (timestamp(volcano_vgpu_device_shared_number) > time() - 120))',
+          query: `max by (NodeName,devID) (${freshMetricQuery(vgpuSharedCountMetric)})`,
         }),
         signal,
         'vector'
@@ -186,7 +192,7 @@ export function gpuOccupationKnown(data: GpuTelemetry | undefined, node?: string
   );
 }
 
-/** 读取同一连接的历史，保留采样间隔，最多约240个点。 */
+/** 趋势保留约240个时间点，vGPU分配记录保留一分钟精度。 */
 export async function loadGpuRange(
   request: Transport,
   cluster: string,
@@ -194,22 +200,25 @@ export async function loadGpuRange(
   hours: number,
   signal: AbortSignal
 ): Promise<GpuRange> {
-  const step = Math.max(30, Math.ceil((hours * 3600) / 240));
-  const end = Math.floor(Date.now() / 1000 / step) * step;
-  const start = end - hours * 3600;
-  const params = new URLSearchParams({
-    query: freshQuery(config),
-    start: String(start),
-    end: String(end),
-    step: String(step),
-    limit: '1000',
-  });
-  return {
-    start,
-    end,
-    step,
-    series: await query(request, cluster, config, params, signal, 'matrix'),
-  };
+  const now = Date.now() / 1000;
+  async function readRange(expression: string, step: number): Promise<GpuSeriesRange> {
+    const end = Math.floor(now / step) * step;
+    const start = end - hours * 3600;
+    const params = new URLSearchParams({
+      query: expression,
+      start: String(start),
+      end: String(end),
+      step: String(step),
+    });
+    const series = await query(request, cluster, config, params, signal, 'matrix');
+    return { start, end, step, series };
+  }
+  const allocations = freshMetricQuery(vgpuSharedCountMetric);
+  const [devices, shared] = await Promise.all([
+    readRange(gpuHistoryQuery(config), Math.max(30, Math.ceil((hours * 3600) / 240))),
+    readRange(`max by (NodeName,devID) (${allocations})`, 60),
+  ]);
+  return { ...devices, shared };
 }
 
 export interface GpuPodAccess {
@@ -262,36 +271,51 @@ export async function loadGpuPods(
   return result;
 }
 
-/** 以连续有效历史估算空闲起点，不把没有采样的时间算作空闲。 */
+/** 从最近的连续空闲样本估算时长，遇到采样缺口时只显示已确认的下限。 */
+function idleAge(occupied: ReadonlyMap<number, boolean>, range: GpuSeriesRange, now: number) {
+  let firstIdle: number | undefined;
+  let lowerBound = true;
+  for (let time = range.end; time >= range.start; time -= range.step) {
+    const busy = occupied.get(time);
+    if (busy !== false) {
+      lowerBound = busy === undefined;
+      break;
+    }
+    firstIdle = time;
+  }
+  const end = lowerBound ? Math.min(now, range.end * 1000) : now;
+  return firstIdle === undefined
+    ? undefined
+    : { milliseconds: Math.max(0, end - firstIdle * 1000), lowerBound };
+}
+
+/** 按DCGM工作负载标签计算非共享GPU的空闲时长。 */
 export function gpuIdleAge(device: Gpu, range: GpuRange, now: number) {
-  const labelsByTime = new Map<number, { idle: boolean; busy: boolean }>();
+  const occupied = new Map<number, boolean>();
   for (const item of range.series) {
     if (item.metric.__name__ !== fields.memoryUsed || identity(item.metric)?.id !== device.id)
       continue;
     const owner = workload(item.metric);
     if (!owner.namespace || !owner.pod) continue;
-    for (const [time] of item.values ?? []) {
-      const entry = labelsByTime.get(time) ?? { idle: false, busy: false };
-      if (owner.namespace === 'gpu-operator') entry.idle = true;
-      else entry.busy = true;
-      labelsByTime.set(time, entry);
-    }
+    for (const [time] of item.values ?? [])
+      occupied.set(time, owner.namespace !== 'gpu-operator' || occupied.get(time) === true);
   }
-  let firstIdle: number | undefined;
-  let lowerBound = true;
-  for (let time = range.end; time >= range.start; time -= range.step) {
-    const owner = labelsByTime.get(time);
-    if (!owner) break;
-    if (owner.busy || !owner.idle) {
-      lowerBound = !owner.busy;
-      break;
-    }
-    firstIdle = time;
+  return idleAge(occupied, range, now);
+}
+
+/** 根据Volcano报告的已分配vGPU名额计算同一物理卡的空闲时长。 */
+export function vgpuIdleAge(
+  device: Pick<Gpu, 'node' | 'physicalId'>,
+  range: GpuRange,
+  now: number
+) {
+  const allocated = range.shared.series.find(
+    item => item.metric.NodeName === device.node && item.metric.devID === device.physicalId
+  );
+  const occupied = new Map<number, boolean>();
+  for (const [time, raw] of allocated?.values ?? []) {
+    const count = Number(raw);
+    if (raw.trim() && Number.isInteger(count) && count >= 0) occupied.set(time, count > 0);
   }
-  return firstIdle === undefined
-    ? undefined
-    : {
-        milliseconds: Math.max(0, now - firstIdle * 1000),
-        lowerBound,
-      };
+  return idleAge(occupied, range.shared, now);
 }

@@ -48,7 +48,7 @@ function OIDCAuth() {
       return null;
     }
     try {
-      sessionStorage.setItem(`oidc-login-attempted.${cluster}`, 'true');
+      window.sessionStorage.setItem(`oidc-login-attempted.${cluster}`, 'true');
       return null;
     } catch {
       return t(
@@ -82,9 +82,9 @@ function OIDCAuth() {
     if (!isPopup) {
       let returnUrl = '';
       try {
-        returnUrl = sessionStorage.getItem('oidc_return_url') || '';
+        returnUrl = window.sessionStorage.getItem('oidc_return_url') || '';
         if (returnUrl) {
-          sessionStorage.removeItem('oidc_return_url');
+          window.sessionStorage.removeItem('oidc_return_url');
         }
       } catch (e) {
         console.error('Failed to get return URL from sessionStorage', e);

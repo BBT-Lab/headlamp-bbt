@@ -102,7 +102,8 @@ function ClusterMonitor({ cluster, scope }: { cluster: string; scope?: Scope }) 
             range.end - hours * 3600,
             range.end,
             range.step,
-            new Set(selectedDevice ? [selectedDevice.id] : card.devices.map(device => device.id))
+            card,
+            selectedDevice?.id
           )
         : [],
     [range, card, selectedDevice, hours]
@@ -184,8 +185,9 @@ function ClusterMonitor({ cluster, scope }: { cluster: string; scope?: Scope }) 
               pods,
               data.sampledAt,
               undefined,
-              selectedShared?.count === 0 || gpuOccupationKnown(data, card.node),
-              t
+              gpuOccupationKnown(data, card.node),
+              t,
+              selectedShared?.count
             ).map(item => item.label)
           )
         ),

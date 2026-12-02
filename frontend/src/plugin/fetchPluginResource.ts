@@ -35,7 +35,12 @@ export async function fetchPluginResource<T>(
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(url, { headers: new Headers(headers), signal: controller.signal });
+    const response = await fetch(url, {
+      headers: new Headers(headers),
+      signal: controller.signal,
+      // 插件路径可能跨版本复用，加载时向服务器重新校验缓存。
+      cache: 'no-cache',
+    });
     return await consume(response);
   } finally {
     clearTimeout(timeout);

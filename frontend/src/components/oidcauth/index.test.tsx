@@ -33,7 +33,7 @@ describe('OIDCAuth component', () => {
   beforeEach(() => {
     resetHandledAuthUrls();
     localStorage.clear();
-    sessionStorage.clear();
+    window.sessionStorage.clear();
     store.dispatch(
       setConfig({
         clusters: {
@@ -85,7 +85,7 @@ describe('OIDCAuth component', () => {
   });
 
   it('navigates to return URL from sessionStorage in full-page mode', async () => {
-    sessionStorage.setItem('oidc_return_url', '/c/test-cluster/workloads');
+    window.sessionStorage.setItem('oidc_return_url', '/c/test-cluster/workloads');
     let currentPath = '';
 
     render(
@@ -105,8 +105,8 @@ describe('OIDCAuth component', () => {
 
     await waitFor(() => {
       expect(currentPath).toBe('/c/test-cluster/workloads');
-      expect(sessionStorage.getItem('oidc_return_url')).toBeNull();
-      expect(sessionStorage.getItem('oidc-login-attempted.test-cluster')).toBe('true');
+      expect(window.sessionStorage.getItem('oidc_return_url')).toBeNull();
+      expect(window.sessionStorage.getItem('oidc-login-attempted.test-cluster')).toBe('true');
     });
   });
 
@@ -130,14 +130,14 @@ describe('OIDCAuth component', () => {
 
     await waitFor(() => {
       expect(currentPath).toBe('/c/my-cluster/');
-      expect(sessionStorage.getItem('oidc-login-attempted.my-cluster')).toBe('true');
+      expect(window.sessionStorage.getItem('oidc-login-attempted.my-cluster')).toBe('true');
     });
   });
 
   it('signals the opener and does not navigate in popup mode even without window.opener', async () => {
     // Simulates an IdP with Cross-Origin-Opener-Policy: same-origin severing the opener.
     expect(window.opener).toBeFalsy();
-    sessionStorage.setItem('oidc_return_url', '/c/test-cluster/workloads');
+    window.sessionStorage.setItem('oidc_return_url', '/c/test-cluster/workloads');
     let currentPath = '/auth';
 
     render(
@@ -160,7 +160,7 @@ describe('OIDCAuth component', () => {
     });
 
     expect(currentPath).toBe('/auth');
-    expect(sessionStorage.getItem('oidc_return_url')).toBe('/c/test-cluster/workloads');
+    expect(window.sessionStorage.getItem('oidc_return_url')).toBe('/c/test-cluster/workloads');
   });
 
   it('records oidc-login-attempted in sessionStorage upon handling full-page callback', async () => {
@@ -173,14 +173,14 @@ describe('OIDCAuth component', () => {
     );
 
     await waitFor(() => {
-      expect(sessionStorage.getItem('oidc-login-attempted.test-cluster')).toBe('true');
+      expect(window.sessionStorage.getItem('oidc-login-attempted.test-cluster')).toBe('true');
     });
   });
 
   it('renders an error and halts navigation when sessionStorage throws in full-page mode', async () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('QuotaExceededError or SecurityError');
-    });
+    // 用满jsdom的会话存储配额，验证真实的写入失败。
+    const key = 'quota-check';
+    window.sessionStorage.setItem(key, 'x'.repeat(5_000_000 - key.length));
 
     let currentPath = '/auth';
 

@@ -166,7 +166,8 @@ export function gpuHistory(
   start: number,
   end: number,
   step: number,
-  deviceIds?: ReadonlySet<string>
+  card: Pick<PhysicalGpu, 'node' | 'acceleratorId'>,
+  deviceId?: string
 ) {
   const metricNames = new Map<string, MetricField>(
     Object.entries(fields).map(([field, name]) => [name, field as MetricField])
@@ -175,7 +176,14 @@ export function gpuHistory(
   for (const item of series) {
     const gpu = identity(item.metric);
     const field = metricNames.get(item.metric.__name__);
-    if (!gpu || !field || (deviceIds && !deviceIds.has(gpu.id))) continue;
+    if (
+      !gpu ||
+      !field ||
+      gpu.node !== card.node ||
+      gpu.physicalId !== card.acceleratorId ||
+      (deviceId !== undefined && gpu.id !== deviceId)
+    )
+      continue;
     for (const [ts, raw] of item.values ?? []) {
       if (ts < start || ts > end) continue;
       const value = measurement(field, raw);

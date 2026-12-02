@@ -36,6 +36,7 @@ import {
   type GpuPodAccess,
   type GpuRange,
   type GpuTelemetry,
+  vgpuIdleAge,
 } from '../../../../frontend/src/lib/k8s/gpu/telemetry';
 import { quotaRatio, vgpuMemory, vgpuResources, type VgpuAllocation } from './VgpuTelemetry';
 
@@ -202,7 +203,8 @@ export function allocation(
   sampledAt: number,
   range: GpuRange | undefined,
   known: boolean,
-  t: Translate
+  t: Translate,
+  sharedCount?: number
 ) {
   const active = new Set(gpuWorkloads(device).map(item => `${item.namespace}/${item.pod}`));
   const visible: {
@@ -227,8 +229,12 @@ export function allocation(
   if (active.size)
     return visible.length ? visible : [{ key: 'occupied', label: t('Occupied'), duration: '—' }];
   const operator = device.workloads.filter(item => item.namespace === 'gpu-operator');
-  if (operator.length && known) {
-    const idle = range ? gpuIdleAge(device, range, sampledAt) : undefined;
+  if (sharedCount === 0 || (operator.length && known)) {
+    const idle = range
+      ? sharedCount === 0
+        ? vgpuIdleAge(device, range, sampledAt)
+        : gpuIdleAge(device, range, sampledAt)
+      : undefined;
     return [
       {
         key: 'idle',
@@ -323,7 +329,9 @@ export function GpuDeviceTable({
     'Workload',
     'Elapsed',
   ];
-  const nodeWidth = `clamp(56px, ${Math.max(...cards.map(card => card.node.length), 4) + 2}ch, 36ch)`;
+  const nodeWidth = `clamp(56px, ${
+    Math.max(...cards.map(card => card.node.length), 4) + 2
+  }ch, 36ch)`;
   const sizes = [nodeWidth, 73, 153, 62, 61, 119, 110, undefined, 85];
   const firstColumn = showNodes ? 0 : 1;
   const visibleHeadings = headings.slice(firstColumn);
@@ -414,8 +422,9 @@ export function GpuDeviceTable({
                     pods,
                     data.sampledAt,
                     history,
-                    shared?.count === 0 || gpuOccupationKnown(data, card.node),
-                    t
+                    gpuOccupationKnown(data, card.node),
+                    t,
+                    shared?.count
                   )
                 : [];
               const thermal = card.devices.find(

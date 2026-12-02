@@ -126,12 +126,6 @@ export function ClusterTitle(props: ClusterTitleProps) {
           }}
           cluster={cluster}
           selectedClusters={selectedClusters}
-          clusterDisplayNames={Object.fromEntries(
-            Object.entries(clusters || {}).map(([name, config]) => [
-              name,
-              clusterDisplayName(config, name),
-            ])
-          )}
           icon={getClusterAppearanceFromMeta(cluster).icon}
           accentColor={getClusterAppearanceFromMeta(cluster).accentColor}
         />

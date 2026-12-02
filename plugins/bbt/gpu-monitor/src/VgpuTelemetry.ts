@@ -10,6 +10,7 @@ import { request } from '@kinvolk/headlamp-plugin/lib/ApiProxy';
 import { load } from 'js-yaml';
 import { response } from '../../../../frontend/src/lib/k8s/gpu/client';
 import { queryPath } from '../../../../frontend/src/lib/k8s/gpu/config';
+import { vgpuSharedCountMetric } from '../../../../frontend/src/lib/k8s/gpu/metrics';
 import type { GpuTelemetry } from '../../../../frontend/src/lib/k8s/gpu/telemetry';
 
 export interface HamiContainerUsage {
@@ -39,7 +40,7 @@ export interface VgpuAllocation {
 }
 
 const fields = {
-  count: 'volcano_vgpu_device_shared_number',
+  count: vgpuSharedCountMetric,
   allocatedMemory: 'volcano_vgpu_device_allocated_memory',
   memoryCapacity: 'volcano_vgpu_device_memory_limit',
   allocatedCores: 'volcano_vgpu_device_allocated_cores',
