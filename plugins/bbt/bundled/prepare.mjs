@@ -6,6 +6,7 @@
  * 日期：2026-11-23
  */
 
+import { parse } from '@babel/parser';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -18,6 +19,8 @@ const directory = import.meta.dirname;
 const root = resolve(directory, '../../..');
 const manifest =
   process.env.HEADLAMP_BBT_PLUGIN_MANIFEST ?? join(root, 'container/build-manifest.json');
+const volcanoAddon =
+  process.env.HEADLAMP_BBT_VOLCANO_ADDON ?? join(root, 'plugins/bbt/volcano-queued/dist/main.js');
 const destination = resolve(process.argv[2] ?? join(root, '.plugins'));
 const cache =
   process.env.HEADLAMP_BBT_PLUGIN_CACHE_DIR ?? join(tmpdir(), 'headlamp-bbt-plugin-cache');
@@ -134,7 +137,13 @@ async function stagePlugin(plugin) {
         []
       );
       const source = await readFile(main, 'utf8');
-      await writeFile(main, localizeBundle(name, source, dictionary, expressions));
+      let output = localizeBundle(name, source, dictionary, expressions);
+      if (name === 'headlamp_volcano') {
+        const addon = await readFile(volcanoAddon, 'utf8');
+        output = `${output};\n${addon}`;
+        parse(output, { sourceType: 'unambiguous' });
+      }
+      await writeFile(main, output);
     }
     const metadata = await readJson(metadataPath);
     metadata.headlamp ??= {};

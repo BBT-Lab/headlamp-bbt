@@ -81,6 +81,11 @@ COPY ./plugins/bbt/gpu-monitor/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY ./plugins/bbt/gpu-monitor ./
 RUN npm run build
+WORKDIR /headlamp/plugins/bbt/volcano-queued
+COPY ./plugins/bbt/volcano-queued/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY ./plugins/bbt/volcano-queued ./
+RUN npm run build
 
 # Static (officially shipped) plugins
 FROM --platform=${BUILDPLATFORM} frontend-build AS static-plugins
@@ -90,7 +95,8 @@ COPY ./plugins/bbt/bundled/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
 COPY ./plugins/bbt/bundled/ ./
 COPY ./container/build-manifest.json ./
-RUN --mount=type=cache,target=/root/.npm HEADLAMP_BBT_PLUGIN_MANIFEST=/tools/build-manifest.json node prepare.mjs /plugins
+COPY --from=bbt-plugins /headlamp/plugins/bbt/volcano-queued/dist/main.js /tools/volcano-queued.main.js
+RUN --mount=type=cache,target=/root/.npm HEADLAMP_BBT_PLUGIN_MANIFEST=/tools/build-manifest.json HEADLAMP_BBT_VOLCANO_ADDON=/tools/volcano-queued.main.js node prepare.mjs /plugins
 
 FROM image-base AS final
 
