@@ -28,8 +28,8 @@ import {
 import { getBbtLocale, text } from './locale';
 import {
   formatQueueDuration,
+  getQueueReason,
   getQueuedDurationMs,
-  getSchedulingHint,
   isQueuedPodGroup,
   resolveWorkload,
   VolcanoPodGroup,
@@ -415,9 +415,45 @@ export function QueuedJobsPage() {
           },
         },
         {
+          id: 'queue-reason',
+          label: text('colQueueReason', locale),
+          gridTemplate: 'minmax(200px, 1.15fr)',
+          getValue: item => {
+            const { label, detail } = getQueueReason(item.jsonData, locale);
+            return [label, detail].filter(Boolean).join(' ');
+          },
+          render: item => {
+            const { label, detail, original } = getQueueReason(item.jsonData, locale);
+            return (
+              <Tooltip
+                title={
+                  <Box sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: 520 }}>
+                    {label}
+                    {detail && `\n${detail}`}
+                    {original && `\n\n${text('originalSchedulingReason', locale)}\n${original}`}
+                  </Box>
+                }
+                arrow
+                placement="top-start"
+              >
+                <Box sx={{ minWidth: 0, userSelect: 'text' }} tabIndex={0}>
+                  <Typography variant="body2" noWrap>
+                    {label}
+                  </Typography>
+                  {detail && (
+                    <Typography variant="caption" color="text.secondary" component="div" noWrap>
+                      {detail}
+                    </Typography>
+                  )}
+                </Box>
+              </Tooltip>
+            );
+          },
+        },
+        {
           id: 'queue-time',
           label: text('colQueueTime', locale),
-          gridTemplate: 'minmax(205px, 0.85fr)',
+          gridTemplate: 'minmax(125px, 0.55fr)',
           getValue: item => getQueuedDurationMs(item.jsonData, now) ?? -1,
           render: item => {
             const durationMs = getQueuedDurationMs(item.jsonData, now);
@@ -428,23 +464,9 @@ export function QueuedJobsPage() {
               createdDate && Number.isFinite(createdDate.getTime())
                 ? createdDate.toLocaleString()
                 : undefined;
-            const hint = getSchedulingHint(item.jsonData, locale);
-            const tooltipLines = [
-              createdText ? `${text('submittedAt', locale)}: ${createdText}` : undefined,
-              hint ? `${text('schedulingReason', locale)}: ${hint}` : undefined,
-            ].filter(Boolean);
-
             return (
               <Tooltip
-                title={
-                  tooltipLines.length ? (
-                    <Box sx={{ whiteSpace: 'pre-line', maxWidth: 420 }}>
-                      {tooltipLines.join('\n')}
-                    </Box>
-                  ) : (
-                    ''
-                  )
-                }
+                title={createdText ? `${text('submittedAt', locale)}: ${createdText}` : ''}
                 arrow
                 placement="top"
               >

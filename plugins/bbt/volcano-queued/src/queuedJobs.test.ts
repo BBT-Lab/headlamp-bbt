@@ -15,12 +15,14 @@ import {
 } from './constraints';
 import {
   formatQueueDuration,
+  getQueueReason,
   getQueuedDurationMs,
   isQueuedPodGroup,
   resolveWorkload,
   type PodGroupData,
 } from './queuedLogic';
 import { formatRequestedResources, normalizeResourceMap, parseQuantity } from './resources';
+import { localizeQueueReason } from './schedulingReasons';
 
 describe('parseQuantity & normalizeResourceMap', () => {
   it('解析常见Kubernetes资源数量格式', () => {
@@ -224,6 +226,61 @@ describe('isQueuedPodGroup & resolveWorkload & formatQueueDuration', () => {
     expect(formatQueueDuration(ms, 'zh')).toBe('3小时25分');
     expect(formatQueueDuration(93 * 3600 * 1000, 'zh')).toBe('3天21小时');
     expect(formatQueueDuration(93 * 3600 * 1000, 'en')).toBe('3d 21h');
+  });
+});
+
+describe('排队原因', () => {
+  it('保留调度器原文并汉化prd中实际出现的CPU与GPU不足', () => {
+    const message =
+      '1/1 tasks in gang unschedulable: pod group is not ready, 1 Pending, 1 minAvailable; Pending: 1 Unschedulable. Origin reason is worker-0: 0/12 nodes are unavailable: 4 Insufficient cpu, 8 Insufficient nvidia.com/gpu.';
+
+    expect(localizeQueueReason('NotEnoughResources', message, 'zh')).toEqual({
+      label: '资源不足',
+      detail: 'CPU不足（4个节点）、GPU不足（8个节点）',
+      original: `NotEnoughResources\n${message}`,
+    });
+    expect(localizeQueueReason('NotEnoughResources', message, 'zh-x-bbt').label).toBe(
+      '资源不足 (Insufficient Resources)'
+    );
+    expect(localizeQueueReason('NotEnoughResources', message, 'en').detail).toBe(
+      'Insufficient CPU (4 nodes), Insufficient GPU (8 nodes)'
+    );
+  });
+
+  it('将Volcano文档中的亲和性失败归为节点约束', () => {
+    const message = "2 node(s) didn't match pod affinity/anti-affinity.";
+    expect(localizeQueueReason('NotEnoughResources', message, 'zh').label).toBe(
+      '节点不符合调度约束'
+    );
+  });
+
+  it('区分已入队等待调度与尚无原因的等待状态', () => {
+    const podGroup = {
+      apiVersion: 'scheduling.volcano.sh/v1beta1',
+      kind: 'PodGroup',
+      metadata: { name: 'queued', uid: '5', namespace: 'default', creationTimestamp: '' },
+    };
+    expect(getQueueReason({ ...podGroup, status: { phase: 'Pending' } }, 'zh').label).toBe(
+      '调度器尚未报告原因'
+    );
+    expect(
+      getQueueReason(
+        {
+          ...podGroup,
+          status: {
+            phase: 'Inqueue',
+            conditions: [
+              {
+                type: 'Scheduled',
+                status: 'True',
+                reason: 'tasks in gang are ready to be scheduled',
+              },
+            ],
+          },
+        },
+        'zh'
+      ).label
+    ).toBe('已入队，等待调度');
   });
 });
 

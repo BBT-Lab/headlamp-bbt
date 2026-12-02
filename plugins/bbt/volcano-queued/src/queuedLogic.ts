@@ -8,6 +8,7 @@
 
 import type { KubeObjectInterface } from '@kinvolk/headlamp-plugin/lib/k8s/cluster';
 import { type BbtLocale, getBbtLocale, text } from './locale';
+import { localizeQueueReason, type QueueReason } from './schedulingReasons';
 
 export interface PodGroupCondition {
   type?: string;
@@ -56,6 +57,26 @@ const BUILTIN_WORKLOAD_ROUTES: Record<string, string> = {
 };
 
 /**
+ * 选择当前仍生效且最新的不可调度原因。
+ *
+ * :param data: PodGroup原始对象。
+ * :returns: 最新的调度条件（如果有）。
+ */
+function latestUnschedulable(data: PodGroupData): PodGroupCondition | undefined {
+  let latest: PodGroupCondition | undefined;
+  let latestTime = -Infinity;
+  for (const condition of data.status?.conditions ?? []) {
+    if (condition.type !== 'Unschedulable' || condition.status !== 'True') continue;
+    const time = Date.parse(condition.lastTransitionTime ?? '') || 0;
+    if (time > latestTime) {
+      latest = condition;
+      latestTime = time;
+    }
+  }
+  return latest;
+}
+
+/**
  * 判断PodGroup是否属于当前正在排队的有效负载。
  *
  * 仅保留 ``Pending`` 与 ``Inqueue`` 状态，并排除原始Pod已删除、
@@ -71,8 +92,7 @@ export function isQueuedPodGroup(data: PodGroupData): boolean {
   const owners = data.metadata?.ownerReferences ?? [];
   const name = data.metadata?.name ?? '';
   if (!owners.length && AUTO_PODGROUP_NAME.test(name)) {
-    const conditions = data.status?.conditions ?? [];
-    const unschedulable = conditions.find(item => item.type === 'Unschedulable');
+    const unschedulable = latestUnschedulable(data);
     if (
       unschedulable?.reason === 'NotEnoughTasks' &&
       /\bvalid:\s*0\b/i.test(unschedulable.message ?? '')
@@ -188,24 +208,24 @@ export function formatQueueDuration(
 }
 
 /**
- * 提取PodGroup最新的调度状态提示信息用于悬停展示。
+ * 从PodGroup当前的调度条件读取排队原因。
  *
  * :param data: PodGroup原始对象。
  * :param locale: 目标语言。
- * :returns: 可选的调度状态摘要。
+ * :returns: 排队原因摘要与可选原始消息。
  */
-export function getSchedulingHint(
+export function getQueueReason(
   data: PodGroupData,
   locale: BbtLocale = getBbtLocale()
-): string | undefined {
-  const conditions = data.status?.conditions ?? [];
-  const active =
-    conditions.find(item => item.type === 'Unschedulable' && item.status === 'True') ??
-    conditions.find(item => item.type === 'Unschedulable');
-  const phase = data.status?.phase || 'Pending';
-  const phaseText =
-    phase === 'Inqueue' ? text('phaseInqueue', locale) : text('phasePending', locale);
-  if (!active?.reason && !active?.message) return phaseText;
-  const details = [active.reason, active.message].filter(Boolean).join(': ');
-  return `${phaseText} · ${details}`;
+): QueueReason {
+  const active = latestUnschedulable(data);
+  const code = active?.reason?.trim() ?? '';
+  const message = active?.message?.trim() ?? '';
+  if (code || message) return localizeQueueReason(code, message, locale);
+  return {
+    label: text(
+      data.status?.phase === 'Inqueue' ? 'waitingForAllocation' : 'noSchedulingReason',
+      locale
+    ),
+  };
 }
