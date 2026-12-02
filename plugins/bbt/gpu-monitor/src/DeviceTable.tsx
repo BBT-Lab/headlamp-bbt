@@ -9,7 +9,6 @@
 import {
   Box,
   Button,
-  ButtonBase,
   Chip,
   LinearProgress,
   Table,
@@ -268,6 +267,11 @@ function selectionBackground(theme: Theme) {
   return theme.palette.mode === 'dark' ? lighten(paper, 0.16) : darken(paper, 0.09);
 }
 
+/** 判断当前是否存在非空文本选区，避免拖拽复制时误触行或工作负载切换。 */
+function hasTextSelection(): boolean {
+  return Boolean(window.getSelection()?.toString());
+}
+
 /** 节点名默认居中，中心移出可视区域时才贴住可见边缘。 */
 function positionNodeLabels(scroller: HTMLDivElement | null) {
   if (!scroller) return;
@@ -424,6 +428,7 @@ export function GpuDeviceTable({
                     aria-selected={selectedRows[index]}
                     selected={selectedRows[index]}
                     onClick={event => {
+                      if (hasTextSelection()) return;
                       const target = event.target;
                       if (!(target instanceof Element) || target.closest('button, a')) return;
                       const cell = target.closest('td, th');
@@ -576,7 +581,12 @@ export function GpuDeviceTable({
                                     size="small"
                                     label={entry.label}
                                     color={entry.idle ? 'success' : 'default'}
-                                    sx={{ maxWidth: 'none' }}
+                                    sx={{
+                                      maxWidth: 'none',
+                                      userSelect: 'text',
+                                      cursor: 'text',
+                                      '& .MuiChip-label': { userSelect: 'text' },
+                                    }}
                                   />
                                 </Tooltip>
                               ))}
@@ -621,15 +631,25 @@ export function GpuDeviceTable({
                         >
                           {shared.workloads.length ? (
                             shared.workloads.map(workload => (
-                              <ButtonBase
+                              <Box
                                 key={workload.name}
+                                role="button"
+                                tabIndex={0}
                                 aria-label={workload.name}
                                 aria-pressed={
                                   cardSelected && selected?.workloadName === workload.name
                                 }
-                                onClick={() =>
-                                  onSelect({ cardId: card.id, workloadName: workload.name })
-                                }
+                                onClick={() => {
+                                  if (!hasTextSelection()) {
+                                    onSelect({ cardId: card.id, workloadName: workload.name });
+                                  }
+                                }}
+                                onKeyDown={event => {
+                                  if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault();
+                                    onSelect({ cardId: card.id, workloadName: workload.name });
+                                  }
+                                }}
                                 sx={{
                                   display: 'grid',
                                   gridTemplateColumns: 'minmax(0, 1fr) auto 67px',
@@ -639,9 +659,18 @@ export function GpuDeviceTable({
                                   gap: 2,
                                   my: 0.25,
                                   px: 0.75,
+                                  py: 0.25,
                                   borderRadius: 1,
+                                  cursor: 'pointer',
+                                  userSelect: 'text',
                                   '&[aria-pressed="true"]': { bgcolor: 'action.selected' },
-                                  '&:hover, &.Mui-focusVisible': { bgcolor: 'action.focus' },
+                                  '&:hover': { bgcolor: 'action.focus' },
+                                  '&:focus-visible': {
+                                    bgcolor: 'action.focus',
+                                    outline: '2px solid',
+                                    outlineColor: 'primary.main',
+                                    outlineOffset: -2,
+                                  },
                                 }}
                               >
                                 <Typography
@@ -649,6 +678,7 @@ export function GpuDeviceTable({
                                   variant="body2"
                                   title={workload.name}
                                   noWrap
+                                  sx={{ cursor: 'text', userSelect: 'text' }}
                                 >
                                   {workload.name}
                                 </Typography>
@@ -664,7 +694,7 @@ export function GpuDeviceTable({
                                       : undefined
                                   )}
                                 </Typography>
-                              </ButtonBase>
+                              </Box>
                             ))
                           ) : (
                             <Typography variant="body2" color="text.secondary">
