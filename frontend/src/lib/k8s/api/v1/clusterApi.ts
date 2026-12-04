@@ -125,13 +125,17 @@ export async function getClusterUserInfo(cluster = ''): Promise<ClusterUserInfo>
  * Checks cluster health
  * Will throw an error if the cluster is not healthy.
  */
-export async function testClusterHealth(cluster?: string) {
+export async function testClusterHealth(cluster?: string, endpoint = '/healthz') {
   const clusterNames = cluster ? [cluster] : getSelectedClusters();
 
   const healthChecks = clusterNames.map(clusterName => {
-    return clusterRequest('/healthz', { isJSON: false, cluster: clusterName }).catch(error => {
-      throw new Error(`Cluster ${clusterName} is not healthy: ${error.message}`);
-    });
+    return clusterRequest(endpoint, { isJSON: false, cluster: clusterName, timeout: 5000 }).catch(
+      error => {
+        throw Object.assign(new Error(`Cluster ${clusterName} is not healthy: ${error.message}`), {
+          status: error.status,
+        });
+      }
+    );
   });
 
   return Promise.all(healthChecks);

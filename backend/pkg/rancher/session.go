@@ -12,7 +12,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 
@@ -125,7 +124,16 @@ func (s *Sessions) IdentityByKey(ctx context.Context, key string, discover bool)
 
 	token, err := s.oauth.TokenSource(ctx, stored.token).Token()
 	if err != nil {
-		return nil, fmt.Errorf("%w: Rancher令牌刷新失败，请重新登录", ErrUnauthorized)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var rejected *oauth2.RetrieveError
+		if stored.token.RefreshToken == "" ||
+			(errors.As(err, &rejected) && (rejected.ErrorCode == "invalid_grant" || rejected.ErrorCode == "invalid_token")) {
+			return nil, ErrUnauthorized
+		}
+		// 上游暂时无法刷新时保留会话，后续请求可以重试。
+		return nil, errors.New("Rancher暂时无法刷新访问令牌")
 	}
 
 	stored.token = token

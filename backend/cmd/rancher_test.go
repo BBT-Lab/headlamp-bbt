@@ -37,6 +37,23 @@ func TestRancherClusterAccess(t *testing.T) {
 	require.False(t, rancherCanAccess("/encoded-clusters/invalid!/clear-token", nil, allowed))
 }
 
+// TestRancherReturnPath验证登录后只恢复当前账号已授权的本地集群页面。
+func TestRancherReturnPath(t *testing.T) {
+	allowed := []rancher.Cluster{{ID: "c-sz99k", Name: "prd"}}
+	details := "/c/prd--c-sz99k/volcano/queued-jobs?namespace=default#summary"
+	require.Equal(t, details, rancherReturnPath(details, allowed))
+	for _, destination := range []string{
+		"https://example.com/c/prd--c-sz99k/",
+		"//example.com/c/prd--c-sz99k/",
+		"/c/teaching--c-mdnm4/",
+		"/c/prd--c-sz99k+teaching--c-mdnm4/",
+		"/c/prd--c-sz99k/%2e%2e/settings",
+		"/c/prd--c-sz99k/token",
+	} {
+		require.Equal(t, "/", rancherReturnPath(destination, allowed), destination)
+	}
+}
+
 // TestRancherVisibleClusterMetadata验证显示设置只附加到授权集群的列表。
 //
 // :param t: Go测试上下文。

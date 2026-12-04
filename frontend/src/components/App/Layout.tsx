@@ -109,6 +109,7 @@ export default function Layout({}: LayoutProps) {
   const isFullWidth = useTypedSelector(state => state.ui.isFullWidth);
   const { t } = useTranslation();
   const allClusters = useClustersConf();
+  const rancherLoginCluster = useTypedSelector(state => state.config.rancherLoginCluster);
   const location = useLocation();
 
   useClusterDefinedSettings();
@@ -204,7 +205,9 @@ export default function Layout({}: LayoutProps) {
 
   const urlClusters = getSelectedClusters();
   const clustersNotInURL =
-    allClusters && urlClusters.length !== 0
+    allClusters &&
+    !(rancherLoginCluster && allClusters[rancherLoginCluster]) &&
+    urlClusters.length !== 0
       ? urlClusters.filter(clusterName => !Object.keys(allClusters).includes(clusterName))
       : [];
   const containerProps = isFullWidth

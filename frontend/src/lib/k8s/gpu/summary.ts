@@ -22,7 +22,7 @@
  * 日期：2026-11-23
  */
 
-import { fields, type Gpu, identity, measurement, type MetricField, type Series } from './metrics';
+import { type Gpu, identity, measurement, metricField, type Series } from './metrics';
 
 export interface PhysicalGpu {
   id: string;
@@ -32,6 +32,7 @@ export interface PhysicalGpu {
   model: string;
   devices: Gpu[];
   occupied: boolean;
+  sharedSlots?: number;
 }
 
 export interface GpuUsage {
@@ -166,21 +167,17 @@ export function gpuHistory(
   start: number,
   end: number,
   step: number,
-  card: Pick<PhysicalGpu, 'node' | 'acceleratorId'>,
+  card?: Pick<PhysicalGpu, 'node' | 'acceleratorId'>,
   deviceId?: string
 ) {
-  const metricNames = new Map<string, MetricField>(
-    Object.entries(fields).map(([field, name]) => [name, field as MetricField])
-  );
   const devicesByTime = new Map<number, Map<string, Gpu>>();
   for (const item of series) {
     const gpu = identity(item.metric);
-    const field = metricNames.get(item.metric.__name__);
+    const field = metricField(item.metric.__name__);
     if (
       !gpu ||
       !field ||
-      gpu.node !== card.node ||
-      gpu.physicalId !== card.acceleratorId ||
+      (card && (gpu.node !== card.node || gpu.physicalId !== card.acceleratorId)) ||
       (deviceId !== undefined && gpu.id !== deviceId)
     )
       continue;

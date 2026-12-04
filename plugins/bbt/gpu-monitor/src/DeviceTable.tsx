@@ -707,7 +707,7 @@ export function GpuDeviceTable({
                             ))
                           ) : (
                             <Typography variant="body2" color="text.secondary">
-                              {t('Assignment unknown')}
+                              {t('Occupied')}
                             </Typography>
                           )}
                         </Box>

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestContext } from '../../test';
 import { PureAlertNotification } from './AlertNotification';
@@ -57,6 +57,7 @@ describe('PureAlertNotification', () => {
     // t=5s: first tick fails, backoff bumps the next interval to 10s.
     await act(async () => await vi.advanceTimersByTimeAsync(5000));
     expect(checkerFunction).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     // t=15s: second tick (10s later) succeeds and should reset the backoff to 5s.
     await act(async () => await vi.advanceTimersByTimeAsync(10000));

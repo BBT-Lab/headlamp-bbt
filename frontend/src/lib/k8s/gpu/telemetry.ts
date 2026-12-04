@@ -123,62 +123,62 @@ export async function loadGpuTelemetry(
   );
   const unmappedNodes = new Set<string>();
   const allocationQuery =
-    'max by(namespace,pod,node,resource) (kube_pod_container_resource_requests{resource=~".*(vgpu|mirage_gpu).*"} > 0) and on(namespace,pod) (kube_pod_status_phase{phase="Running"} == 1)';
-  try {
-    const [allocations, shared] = await Promise.all([
-      query(
-        request,
-        cluster,
-        config,
-        new URLSearchParams({ query: allocationQuery }),
-        signal,
-        'vector'
-      ),
-      query(
-        request,
-        cluster,
-        config,
-        new URLSearchParams({
-          query: `max by (NodeName,devID) (${freshMetricQuery(vgpuSharedCountMetric)})`,
-        }),
-        signal,
-        'vector'
-      ),
-    ]);
-    const sharedCounts = new Map(
-      shared.map(({ metric, value }) => [
-        JSON.stringify([metric.NodeName, metric.devID]),
-        Number(value?.[1]),
-      ])
-    );
-    const completeNodes = new Set(
-      cards
-        .map(card => card.node)
-        .filter(node =>
-          cards
-            .filter(card => card.node === node)
-            .every(card => {
-              const count = sharedCounts.get(JSON.stringify([node, card.acceleratorId]));
-              return count !== undefined && Number.isInteger(count) && count >= 0;
-            })
-        )
-    );
-    for (const card of cards) {
-      if (!completeNodes.has(card.node)) continue;
-      const count = sharedCounts.get(JSON.stringify([card.node, card.acceleratorId]));
-      card.occupied ||= count !== undefined && count > 0;
-    }
-    for (const { metric } of allocations) {
-      if (
-        !mapped.has(`${metric.namespace}/${metric.pod}`) &&
-        !(metric.resource?.startsWith('volcano_sh_vgpu') && completeNodes.has(metric.node))
+    'max by(namespace,pod,node,resource) (kube_pod_container_resource_requests{resource=~".*(vgpu|mirage_gpu).*|iluvatar_com_gpu"} > 0) and on(namespace,pod) (kube_pod_status_phase{phase="Running"} == 1)';
+  const [allocationResult, sharedResult] = await Promise.allSettled([
+    query(
+      request,
+      cluster,
+      config,
+      new URLSearchParams({ query: allocationQuery }),
+      signal,
+      'vector'
+    ),
+    query(
+      request,
+      cluster,
+      config,
+      new URLSearchParams({
+        query: `max by (NodeName,devID) (${freshMetricQuery(vgpuSharedCountMetric)})`,
+      }),
+      signal,
+      'vector'
+    ),
+  ]);
+  signal.throwIfAborted();
+  const allocations = allocationResult.status === 'fulfilled' ? allocationResult.value : [];
+  const shared = sharedResult.status === 'fulfilled' ? sharedResult.value : [];
+  if (allocationResult.status === 'rejected') unmappedNodes.add('*');
+  const sharedCounts = new Map(
+    shared.map(({ metric, value }) => [
+      JSON.stringify([metric.NodeName, metric.devID]),
+      Number(value?.[1]),
+    ])
+  );
+  const completeNodes = new Set(
+    cards
+      .map(card => card.node)
+      .filter(node =>
+        cards
+          .filter(card => card.node === node)
+          .every(card => {
+            const count = sharedCounts.get(JSON.stringify([node, card.acceleratorId]));
+            return count !== undefined && Number.isInteger(count) && count >= 0;
+          })
       )
-        unmappedNodes.add(metric.node || '*');
+  );
+  for (const card of cards) {
+    const count = sharedCounts.get(JSON.stringify([card.node, card.acceleratorId]));
+    if (count !== undefined && Number.isInteger(count) && count >= 0) {
+      card.sharedSlots = count;
+      card.occupied ||= count > 0;
     }
-  } catch (error) {
-    signal.throwIfAborted();
-    // 无法读取共享GPU归属时，空闲数量仍然未知。
-    unmappedNodes.add('*');
+  }
+  for (const { metric } of allocations) {
+    if (
+      !mapped.has(`${metric.namespace}/${metric.pod}`) &&
+      !(metric.resource?.startsWith('volcano_sh_vgpu') && completeNodes.has(metric.node))
+    )
+      unmappedNodes.add(metric.node || '*');
   }
   return { config, cards, unmappedNodes, sampledAt: Date.now() };
 }

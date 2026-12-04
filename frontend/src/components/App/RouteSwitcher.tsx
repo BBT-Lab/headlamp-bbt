@@ -180,14 +180,16 @@ export function AuthRoute(props: AuthRouteProps) {
 
   useSidebarItem(sidebar, computedMatch);
   const cluster = useCluster();
+  const clusters = useClustersConf();
+  const rancherLoginCluster = useTypedSelector(state => state.config.rancherLoginCluster);
   const query = useQuery({
     queryKey: ['auth', cluster],
     queryFn: () => testAuthWithRetry(cluster!),
-    enabled: !!cluster && requiresAuth,
+    enabled: !!cluster && requiresAuth && clusters !== null,
     retry: 0,
+    staleTime: 15_000,
   });
 
-  const clusters = useClustersConf();
   const currentCluster = getCluster();
   const clusterConf = currentCluster && clusters ? clusters[currentCluster] : null;
   const authError = query.error as any;
@@ -217,6 +219,22 @@ export function AuthRoute(props: AuthRouteProps) {
       return children;
     }
 
+    if (clusters === null) return null;
+
+    if (
+      rancherLoginCluster &&
+      (authError?.status === 401 || (!!clusters[rancherLoginCluster] && !clusters[cluster ?? '']))
+    ) {
+      return (
+        <Redirect
+          to={{
+            pathname: createRouteURL('login', { cluster: rancherLoginCluster }),
+            state: { from: location },
+          }}
+        />
+      );
+    }
+
     if (requiresCluster) {
       if (getSelectedClusters().length > 1) {
         // In multi-cluster mode, we do not know if one of them requires a token.
@@ -224,11 +242,14 @@ export function AuthRoute(props: AuthRouteProps) {
       }
     }
 
-    if (query.isSuccess) {
+    if (query.isSuccess || (query.data !== undefined && !isExplicitAuthError)) {
       return children;
     }
 
     if (query.isError) {
+      if (rancherLoginCluster || !isExplicitAuthError) {
+        return <ErrorComponent error={authError} />;
+      }
       return (
         <Redirect
           to={{
