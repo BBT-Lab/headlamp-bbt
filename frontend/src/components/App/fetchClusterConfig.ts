@@ -42,7 +42,8 @@ export function fetchClusterConfig(dispatch: Dispatch<UnknownAction>) {
 async function fetchServerConfig(dispatch: Dispatch<UnknownAction>) {
   const submittedIdentity = getClusterConfigIdentity(store.getState().config.clusters);
   const config = await request('/config', { timeout: 30 * 1000 }, false, false);
-  const { clusters, statelessClusters, clusterSources, backstageOrigin } = store.getState().config;
+  const { clusters, statelessClusters, clusterSources, backstageOrigin, rancherLoginCluster } =
+    store.getState().config;
   if (getClusterConfigIdentity(clusters) !== submittedIdentity) {
     throw new Error('Cluster configuration changed while fetching cluster config');
   }
@@ -59,6 +60,7 @@ async function fetchServerConfig(dispatch: Dispatch<UnknownAction>) {
     clusterSources: config.clusterSources ?? [],
     clusters: clustersToConfig,
     oidcAutoLogin: config.oidcAutoLogin,
+    rancherLoginCluster: config.rancherLoginCluster ?? '',
     backstageOrigin: nextBackstageOrigin,
   };
   if (clusters === null) {
@@ -66,6 +68,7 @@ async function fetchServerConfig(dispatch: Dispatch<UnknownAction>) {
   } else if (
     isEqualClusterConfigs(clusters, clustersToConfig) ||
     (backstageOrigin ?? '') !== nextBackstageOrigin ||
+    (rancherLoginCluster ?? '') !== configToStore.rancherLoginCluster ||
     !isEqual(clusterSources, configToStore.clusterSources)
   ) {
     const mergedClusters = { ...clustersToConfig };

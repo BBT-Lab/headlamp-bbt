@@ -64,9 +64,18 @@ function ClusterMonitor({ cluster, scope }: { cluster: string; scope?: Scope }) 
   const [selection, setSelection] = useState<GpuSelection>();
   const [refresh, setRefresh] = useState(0);
   const [pods, setPods] = useState<Record<string, GpuPodAccess>>({});
-  const [sharedCards, setSharedCards] = useState(new Map<string, VgpuAllocation>());
+  const [enrichedCards, setEnrichedCards] = useState(new Map<string, VgpuAllocation>());
   const { clusters, loading } = useGpuTelemetry(request, [cluster], refresh);
   const data = clusters[cluster];
+  const sharedCards = useMemo(() => {
+    const result = new Map(enrichedCards);
+    for (const card of data?.cards ?? []) {
+      if (card.sharedSlots !== undefined && result.get(card.id)?.count !== card.sharedSlots) {
+        result.set(card.id, { count: card.sharedSlots, workloads: [] });
+      }
+    }
+    return result;
+  }, [data, enrichedCards]);
   const nodes = useMemo(
     () =>
       [...new Set((data?.cards ?? []).map(card => card.node))].sort((a, b) =>
@@ -127,10 +136,10 @@ function ClusterMonitor({ cluster, scope }: { cluster: string; scope?: Scope }) 
     const owner = new AbortController();
     loadVgpuTelemetry(cluster, data, owner.signal)
       .then(result => {
-        if (!owner.signal.aborted) setSharedCards(result);
+        if (!owner.signal.aborted) setEnrichedCards(result);
       })
       .catch(() => {
-        if (!owner.signal.aborted) setSharedCards(new Map());
+        if (!owner.signal.aborted) setEnrichedCards(new Map());
       });
     return () => owner.abort();
   }, [cluster, data, scope]);
@@ -175,7 +184,7 @@ function ClusterMonitor({ cluster, scope }: { cluster: string; scope?: Scope }) 
     : selectedShared?.count
     ? selectedShared.workloads.length
       ? selectedShared.workloads.map(item => item.name)
-      : [t('Assignment unknown')]
+      : [t('Occupied')]
     : card && data
     ? [
         ...new Set(

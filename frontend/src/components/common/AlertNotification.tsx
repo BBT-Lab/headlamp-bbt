@@ -26,8 +26,10 @@ import { useTranslation } from 'react-i18next';
 import { matchPath, useLocation } from 'react-router-dom';
 import { getCluster } from '../../lib/cluster';
 import { testClusterHealth } from '../../lib/k8s/api/v1/clusterApi';
+import { queryClient } from '../../lib/queryClient';
 import { getRoute } from '../../lib/router/getRoute';
 import { getRoutePath } from '../../lib/router/getRoutePath';
+import { useTypedSelector } from '../../redux/hooks';
 import Link from './Link';
 
 // in ms
@@ -54,67 +56,64 @@ function formatErrorDetail(error: null | string | boolean): string {
 
 export interface PureAlertNotificationProps {
   checkerFunction(): Promise<any>;
+  onSessionExpired?: () => void;
 }
 
 const ROUTES_WITHOUT_ALERT = ['login', 'token', 'settingsCluster'];
 
-export function PureAlertNotification({ checkerFunction }: PureAlertNotificationProps) {
-  const [networkStatusCheckTimeFactor, setNetworkStatusCheckTimeFactor] = React.useState(0);
+export function PureAlertNotification({
+  checkerFunction,
+  onSessionExpired,
+}: PureAlertNotificationProps) {
+  const [attempt, retry] = React.useReducer(value => value + 1, 0);
   const [error, setError] = React.useState<null | string | boolean>(null);
   const [dismissed, setDismissed] = React.useState(false);
 
   const { t } = useTranslation();
   const { pathname } = useLocation();
 
-  function registerSetInterval(): NodeJS.Timeout {
-    return setInterval(() => {
+  React.useEffect(() => {
+    let cancelled = false;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    setError(null);
+    async function check() {
+      if (cancelled) return;
       if (!window.navigator.onLine) {
         setError(t('translation|Offline') as string);
-        return;
-      }
-
-      if (!getCluster()) {
+      } else if (!getCluster()) {
         setError(null);
-        return;
+      } else {
+        try {
+          await checkerFunction();
+          if (cancelled) return;
+          failures = 0;
+          setError(null);
+        } catch (err) {
+          if (cancelled) return;
+          const status = (err as { status?: number }).status;
+          if (status === 401 || status === 403) {
+            failures = 0;
+            setError(null);
+            if (status === 401) onSessionExpired?.();
+          } else if (++failures >= 2) {
+            setError(err instanceof Error ? err.message : String(err));
+          }
+        }
       }
-
-      checkerFunction()
-        .then(() => {
-          setError(false);
-          // Reset the backoff so polling returns to the normal cadence once the
-          // cluster recovers; otherwise the interval stays elevated for the rest
-          // of the session and the banner lingers after connectivity is restored.
-          setNetworkStatusCheckTimeFactor(0);
-        })
-        .catch(err => {
-          const message = err instanceof Error ? err.message : String(err);
-          setError(message);
-          setNetworkStatusCheckTimeFactor(
-            (networkStatusCheckTimeFactor: number) => networkStatusCheckTimeFactor + 1
-          );
-        });
-    }, (networkStatusCheckTimeFactor + 1) * NETWORK_STATUS_CHECK_TIME);
-  }
-
-  React.useEffect(() => {
-    if (!getCluster()) {
-      setError(null);
+      timer = setTimeout(check, (Math.min(failures, 4) + 1) * NETWORK_STATUS_CHECK_TIME);
     }
-  }, [pathname]);
+    timer = setTimeout(check, attempt ? 0 : NETWORK_STATUS_CHECK_TIME);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [attempt, checkerFunction, onSessionExpired, pathname, t]);
 
   // Show the bar again whenever the error changes, even if it was dismissed before.
   React.useEffect(() => {
     setDismissed(false);
   }, [error]);
-
-  React.useEffect(
-    () => {
-      const id = registerSetInterval();
-      return () => clearInterval(id);
-    },
-    // eslint-disable-next-line
-    [networkStatusCheckTimeFactor]
-  );
 
   const showOnRoute = React.useMemo(() => {
     for (const routeName of ROUTES_WITHOUT_ALERT) {
@@ -174,7 +173,7 @@ export function PureAlertNotification({ checkerFunction }: PureAlertNotification
                 background: theme.palette.error.dark,
               },
             })}
-            onClick={() => setNetworkStatusCheckTimeFactor(0)}
+            onClick={retry}
             size="small"
           >
             {t('translation|Try Again')}
@@ -227,5 +226,18 @@ export function PureAlertNotification({ checkerFunction }: PureAlertNotification
 }
 
 export default function AlertNotification() {
-  return <PureAlertNotification checkerFunction={testClusterHealth} />;
+  const rancherLoginCluster = useTypedSelector(state => state.config.rancherLoginCluster);
+  const checkerFunction = React.useCallback(
+    () => testClusterHealth(undefined, rancherLoginCluster ? '/version' : '/healthz'),
+    [rancherLoginCluster]
+  );
+  const recheckAuth = React.useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['auth'] });
+  }, []);
+  return (
+    <PureAlertNotification
+      checkerFunction={checkerFunction}
+      onSessionExpired={rancherLoginCluster ? recheckAuth : undefined}
+    />
+  );
 }

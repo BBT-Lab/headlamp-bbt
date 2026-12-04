@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -193,13 +194,38 @@ func (c *HeadlampConfig) completeRancherLogin(
 	}
 
 	c.setRancherCookie(w, r, id, c.SessionTTL)
-	// 完整页面登录后展示全部集群；弹窗继续使用现有的完成通知。
-	redirect := strings.TrimRight(c.BaseURL, "/") + "/"
-	if login.Popup {
+	redirect := strings.TrimRight(c.BaseURL, "/") + rancherReturnPath(login.ReturnTo, identity.Clusters)
+	if login.Popup && len(identity.Clusters) > 0 {
+		redirect = strings.TrimRight(c.BaseURL, "/") + "/"
 		redirect += "auth?cluster=" + url.QueryEscape(rancherClusterName(identity.Clusters[0])) + "&popup=true"
 	}
 
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
+}
+
+// rancherReturnPath只恢复当前会话已授权的集群页面。
+//
+// :param raw: 登录时保存的本地页面地址。
+// :param clusters: 登录后重新确认的集群列表。
+// :returns: 可恢复的页面地址，或集群首页。
+func rancherReturnPath(raw string, clusters []rancher.Cluster) string {
+	destination, err := url.Parse(raw)
+	if err != nil || destination.IsAbs() || destination.Host != "" || destination.Opaque != "" ||
+		!strings.HasPrefix(destination.Path, "/c/") || strings.ContainsAny(destination.Path, "\\\r\n\x00") ||
+		path.Clean(destination.Path) != strings.TrimRight(destination.Path, "/") {
+		return "/"
+	}
+	selected, rest, _ := strings.Cut(strings.TrimPrefix(destination.Path, "/c/"), "/")
+	if selected == "" || rest == "login" || rest == "token" {
+		return "/"
+	}
+	for _, name := range strings.Split(selected, "+") {
+		if !slices.ContainsFunc(clusters, func(cluster rancher.Cluster) bool { return rancherClusterName(cluster) == name }) {
+			return "/"
+		}
+	}
+	destination.RawPath = ""
+	return destination.String()
 }
 
 // setRancherCookie设置仅含随机标识的HttpOnly会话Cookie。

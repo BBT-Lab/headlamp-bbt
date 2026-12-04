@@ -117,6 +117,7 @@ export interface ConfigState {
    * Whether OIDC auto-login is enabled. Null indicates the value hasn't been loaded from the backend yet.
    */
   oidcAutoLogin: boolean | null;
+  rancherLoginCluster?: string;
   /**
    * Comma-separated list of trusted Backstage origins from the backend server.
    */
@@ -273,6 +274,7 @@ const configSlice = createSlice({
         defaultDarkTheme?: string;
         forceTheme?: string;
         oidcAutoLogin?: boolean;
+        rancherLoginCluster?: string;
         backstageOrigin?: string;
       }>
     ) {
@@ -283,6 +285,9 @@ const configSlice = createSlice({
 
       if (action.payload.oidcAutoLogin !== undefined) {
         state.oidcAutoLogin = action.payload.oidcAutoLogin;
+      }
+      if (action.payload.rancherLoginCluster !== undefined) {
+        state.rancherLoginCluster = action.payload.rancherLoginCluster;
       }
       if (action.payload.backstageOrigin !== undefined) {
         state.backstageOrigin = action.payload.backstageOrigin;

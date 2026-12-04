@@ -25,12 +25,14 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { generatePath, useHistory, useLocation } from 'react-router-dom';
+import { generatePath, Redirect, useHistory, useLocation } from 'react-router-dom';
 import { setToken } from '../../lib/auth';
 import { getCluster, getClusterPrefixedPath } from '../../lib/cluster';
 import { useClustersConf } from '../../lib/k8s';
 import { testAuth } from '../../lib/k8s/api/v1/clusterApi';
 import { ApiError } from '../../lib/k8s/api/v2/ApiError';
+import { createRouteURL } from '../../lib/router/createRouteURL';
+import { useTypedSelector } from '../../redux/hooks';
 import { ClusterDialog } from '../cluster/Chooser';
 import { DialogTitle } from '../common/Dialog';
 import HeadlampLink from '../common/Link';
@@ -43,6 +45,7 @@ export default function AuthToken() {
   const [token, setToken] = React.useState('');
   const [showError, setShowError] = React.useState(false);
   const clusters = useClustersConf();
+  const rancherLoginCluster = useTypedSelector(state => state.config.rancherLoginCluster);
   const { t } = useTranslation();
 
   function onAuthClicked() {
@@ -65,6 +68,17 @@ export default function AuthToken() {
     });
   }
 
+  if (clusterConf === null) return null;
+  if (rancherLoginCluster) {
+    return (
+      <Redirect
+        to={{
+          pathname: createRouteURL('login', { cluster: rancherLoginCluster }),
+          state: location.state,
+        }}
+      />
+    );
+  }
   return (
     <PureAuthToken
       onCancel={() => history.replace('/')}

@@ -142,7 +142,7 @@ describe('plugin initialization', () => {
       fetchAndExecutePlugins([], onSettingsChange, onIncompatible)
     ).rejects.toMatchObject({ status: 503 });
 
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(5);
     expect(onSettingsChange).not.toHaveBeenCalled();
     expect(onIncompatible).not.toHaveBeenCalled();
   });

@@ -192,14 +192,19 @@ export async function loadVgpuTelemetry(cluster: string, data: GpuTelemetry, sig
   );
   const readCandidates = [...result.values()].some(item => item.count > 0)
     ? query(
-        'max by(namespace,pod,node) (kube_pod_container_resource_requests{resource="volcano_sh_vgpu_number"} > 0) and on(namespace,pod) (kube_pod_status_phase{phase="Running"} == 1)'
+        'max by(namespace,pod,node) (kube_pod_container_resource_requests{resource="volcano_sh_vgpu_number"} > 0) and on(namespace,pod) (kube_pod_status_phase{phase=~"Pending|Running"} == 1)'
       )
     : Promise.resolve([]);
-  const [candidates] = await Promise.all([readCandidates, readCapacities, readMemoryFactor]);
-  for (const {
-    metric: { node, namespace, pod },
-  } of candidates) {
-    if (!node || !namespace || !pod) continue;
+  const [candidateResult] = await Promise.allSettled([
+    readCandidates,
+    readCapacities,
+    readMemoryFactor,
+  ]);
+  signal.throwIfAborted();
+  if (candidateResult.status !== 'fulfilled') return result;
+  /** 用当前用户权限读取Pod，并以实际绑定和设备注解匹配物理卡。 */
+  async function readAssignment({ metric: { node, namespace, pod } }: (typeof samples)[number]) {
+    if (!namespace || !pod) return;
     const path = `/api/v1/namespaces/${encodeURIComponent(namespace)}/pods/${encodeURIComponent(
       pod
     )}`;
@@ -211,12 +216,21 @@ export async function loadVgpuTelemetry(cluster: string, data: GpuTelemetry, sig
         }
       | undefined;
     signal.throwIfAborted();
-    if (owner?.spec?.nodeName !== node || owner.status?.phase !== 'Running') continue;
-    const assignment = owner.metadata?.annotations?.['volcano.sh/vgpu-ids-new'] ?? '';
+    const annotations = owner?.metadata?.annotations;
+    const assignedNode = owner?.spec?.nodeName || annotations?.['volcano.sh/vgpu-node'];
+    const phase = owner?.status?.phase;
+    if (
+      !assignedNode ||
+      (node && node !== assignedNode) ||
+      (phase !== 'Pending' && phase !== 'Running')
+    )
+      return;
+    const assignment =
+      annotations?.['volcano.sh/vgpu-ids-new'] || annotations?.['volcano.sh/vgpu-ids'] || '';
     for (const [, uuid, memory, cores] of assignment.matchAll(
       /(GPU-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}),[^,:;]+,(\d+),(\d+)/gi
     )) {
-      const card = cardsByDevice.get(JSON.stringify([node, uuid]));
+      const card = cardsByDevice.get(JSON.stringify([assignedNode, uuid]));
       const allocation = card && result.get(card.id);
       if (!allocation?.count) continue;
       const name = `${namespace}/${pod}`;
@@ -229,13 +243,17 @@ export async function loadVgpuTelemetry(cluster: string, data: GpuTelemetry, sig
           name,
           namespace,
           pod,
-          startedAt: Date.parse(owner.status.startTime ?? ''),
+          startedAt: Date.parse(owner?.status?.startTime ?? ''),
           memory: Number(memory),
           cores: Number(cores),
           usage: new Map(),
         });
       }
     }
+  }
+  const candidates = candidateResult.value;
+  for (let offset = 0; offset < candidates.length; offset += 8) {
+    await Promise.all(candidates.slice(offset, offset + 8).map(readAssignment));
   }
 
   const visiblePods = new Map<string, VgpuAllocation['workloads'][number]>();

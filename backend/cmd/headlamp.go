@@ -229,6 +229,7 @@ type clientConfig struct {
 	DefaultDarkTheme          string                        `json:"defaultDarkTheme,omitempty"`
 	ForceTheme                string                        `json:"forceTheme,omitempty"`
 	OidcAutoLogin             bool                          `json:"oidcAutoLogin"`
+	RancherLoginCluster       string                        `json:"rancherLoginCluster,omitempty"`
 	BackstageOrigin           string                        `json:"backstageOrigin,omitempty"`
 	AdminSettings             json.RawMessage               `json:"adminSettings,omitempty"`
 }
@@ -241,6 +242,7 @@ type OauthConfig struct {
 	Cluster      string // cluster context name this is associated with
 	Popup        bool   // login was started from the OauthPopup window
 	IssuerURL    string
+	ReturnTo     string // Rancher登录成功后恢复的Headlamp页面
 	createdAt    time.Time
 }
 
@@ -1554,6 +1556,9 @@ func createHeadlampHandler(ctx context.Context, config *HeadlampConfig) http.Han
 			Popup:     r.URL.Query().Get("popup") == "true",
 			IssuerURL: oidcAuthConfig.IdpIssuerURL,
 			createdAt: time.Now(),
+		}
+		if config.rancher != nil {
+			entry.ReturnTo = r.URL.Query().Get("returnTo")
 		}
 
 		var authURL string
@@ -3054,6 +3059,9 @@ func (c *HeadlampConfig) getConfig(w http.ResponseWriter, r *http.Request) {
 
 	if c.AdminSettings != nil {
 		cc.AdminSettings = c.AdminSettings
+	}
+	if c.rancher != nil {
+		cc.RancherLoginCluster = c.rancher.login
 	}
 
 	if err := json.NewEncoder(w).Encode(&cc); err != nil {

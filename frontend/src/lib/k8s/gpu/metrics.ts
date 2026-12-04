@@ -34,6 +34,24 @@ export const fields = {
 } as const;
 export const vgpuSharedCountMetric = 'volcano_vgpu_device_shared_number';
 export type MetricField = keyof typeof fields;
+const iluvatarFields: Partial<Record<MetricField, string>> = {
+  utilization: 'ix_gpu_utilization',
+  memoryUsed: 'ix_mem_used',
+  memoryFree: 'ix_mem_free',
+  temperature: 'ix_gpu_temperature',
+  power: 'ix_power_usage',
+};
+const metricFields = new Map<string, MetricField>();
+for (const field of Object.keys(fields) as MetricField[]) {
+  metricFields.set(fields[field], field);
+  const iluvatar = iluvatarFields[field];
+  if (iluvatar) metricFields.set(iluvatar, field);
+}
+
+/** 将不同厂商的指标名统一到相同的展示字段。 */
+export function metricField(name: string): MetricField | undefined {
+  return metricFields.get(name);
+}
 const measurementLimits: Record<MetricField, number> = {
   utilization: 100,
   engineActive: 1,
@@ -76,7 +94,13 @@ export function identity(
   labels: Record<string, string>
 ): Omit<Gpu, 'metrics' | 'workloads'> | null {
   const uuid = labels.UUID || labels.uuid;
-  const node = labels.Hostname || labels.hostname || labels.node || labels.kubernetes_node || '';
+  const node =
+    labels.node_name ||
+    labels.Hostname ||
+    labels.hostname ||
+    labels.node ||
+    labels.kubernetes_node ||
+    '';
   if (!uuid || !node) return null;
   const instance =
     labels.GPU_I_ID || labels.GPU_I_PROFILE || (uuid.startsWith('MIG-') ? 'MIG' : '');
@@ -89,7 +113,7 @@ export function identity(
     index: gpuIndex,
     node,
     instance,
-    model: labels.modelName || labels.model_name || 'Unknown model',
+    model: labels.modelName || labels.model_name || labels.name || 'Unknown model',
   };
 }
 
@@ -99,6 +123,10 @@ export function workload(labels: Record<string, string>) {
   const namespace = labels.exported_namespace ?? labels.namespace ?? labels.pod_namespace ?? '';
   const pod = labels.exported_pod ?? labels.pod ?? labels.pod_name ?? '';
   const container = labels.exported_container ?? labels.container ?? labels.container_name ?? '';
+  // 天数采集器未提供工作负载标签时，标准标签指向采集器Pod。
+  if (labels.__name__?.startsWith('ix_') && !labels.exported_pod && container === 'exporter') {
+    return { namespace: '', pod: '', container: '' };
+  }
   return { namespace, pod, container };
 }
 
@@ -115,9 +143,7 @@ export function normalize(series: Series[]): { devices: Gpu[]; ignored: number }
   let ignored = 0;
   for (const item of series) {
     const base = identity(item.metric);
-    const field = (Object.keys(fields) as MetricField[]).find(
-      f => fields[f] === item.metric.__name__
-    );
+    const field = metricField(item.metric.__name__);
     if (!base || !field || !item.value) {
       ignored++;
       continue;
@@ -147,7 +173,7 @@ export function normalize(series: Series[]): { devices: Gpu[]; ignored: number }
 
 export function selector(
   config: ConnectionConfig,
-  metrics: string[] = Object.values(fields)
+  metrics: string[] = [...metricFields.keys()]
 ): string {
   const names = metrics.join('|');
   const cluster = config.clusterLabel
@@ -162,22 +188,25 @@ export function freshMetricQuery(metric: string): string {
 }
 
 /** 保留同一设备的各类指标，用指标名区分查询分支。 */
-export function freshQuery(config: ConnectionConfig, names: string[] = Object.values(fields)) {
+export function freshQuery(config: ConnectionConfig, names: string[] = [...metricFields.keys()]) {
   return names.map(name => freshMetricQuery(selector(config, [name]))).join(' or on (__name__) ');
 }
 
 /** 历史趋势按设备身份合并重复采集，显存用量保留工作负载归属供空闲时长使用。 */
 export function gpuHistoryQuery(config: ConnectionConfig): string {
   const deviceLabels =
-    '__name__,Hostname,hostname,node,kubernetes_node,UUID,uuid,GPU_UUID,pci_bus_id,GPU_I_ID,GPU_I_PROFILE';
-  const chartFields = ['utilization', 'engineActive', 'memoryFree'] as const;
-  const charts = chartFields
-    .map(field => {
-      const samples = freshMetricQuery(selector(config, [fields[field]]));
+    '__name__,Hostname,hostname,node,kubernetes_node,node_name,UUID,uuid,GPU_UUID,pci_bus_id,GPU_I_ID,GPU_I_PROFILE';
+  const charts = [...metricFields.entries()]
+    .filter(
+      ([, field]) => field === 'utilization' || field === 'engineActive' || field === 'memoryFree'
+    )
+    .map(([name, field]) => {
+      const samples = freshMetricQuery(selector(config, [name]));
       return `((${samples} >= 0) <= ${measurementLimits[field]})`;
     })
     .join(' or on (__name__) ');
-  return `max by (${deviceLabels}) (${charts}) or on (__name__) ${freshQuery(config, [
-    fields.memoryUsed,
-  ])}`;
+  const used = [...metricFields]
+    .filter(([, field]) => field === 'memoryUsed')
+    .map(([name]) => name);
+  return `max by (${deviceLabels}) (${charts}) or on (__name__) ${freshQuery(config, used)}`;
 }

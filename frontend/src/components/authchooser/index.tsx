@@ -79,16 +79,19 @@ function AuthChooser({ children }: AuthChooserProps) {
     {}) as ReactRouterLocationStateIface;
   const clusterName = getCluster() as string;
   const oidcAutoLogin = useTypedSelector(state => state.config.oidcAutoLogin);
-  const rancherSSO = clusters?.[clusterName]?.meta_data?.rancherSSO === true;
+  const rancherLoginCluster = useTypedSelector(state => state.config.rancherLoginCluster);
+  const rancherSSO =
+    !!rancherLoginCluster || clusters?.[clusterName]?.meta_data?.rancherSSO === true;
+  const rancherReturnTo = from.pathname + (from.search || '') + (from.hash || '');
+  const oidcParams = new URLSearchParams({ cluster: rancherLoginCluster || clusterName });
+  if (rancherSSO) oidcParams.set('returnTo', rancherReturnTo);
+  else oidcParams.set('popup', 'true');
   const displayClusterName = clusterDisplayName(clusters?.[clusterName], clusterName);
   const { t } = useTranslation();
   const clustersRef = React.useRef<typeof clusters>(null);
   const cancelledRef = React.useRef(false);
 
-  let clusterAuthType = '';
-  if (clusters && clusters[clusterName]) {
-    clusterAuthType = clusters[clusterName].auth_type;
-  }
+  const clusterAuthType = rancherSSO ? 'oidc' : clusters?.[clusterName]?.auth_type || '';
 
   // Whether the last OIDC sign-in was rejected by the cluster's API server.
   // Set in handleOidcAuth, & cleared once auth succeeds in AuthRoute. See Issue #2848.
@@ -119,6 +122,9 @@ function AuthChooser({ children }: AuthChooserProps) {
       // Reset the testing auth state just to prevent the early return from this function
       // without actually testing auth, which would cause the auth chooser to never show up.
       setTestingAuth(false);
+
+      // Rancher会话由统一入口建立，登录入口本身不接受集群探测或手工令牌。
+      if (rancherSSO) return;
 
       if (!clusterName || !clusters || sameClusters || error || numClusters === 0) {
         return;
@@ -294,16 +300,14 @@ function AuthChooser({ children }: AuthChooserProps) {
           ? t('Getting auth info: {{ clusterName }}', { clusterName: displayClusterName })
           : t('Getting auth info')
       }
-      testingAuth={testingAuth}
+      testingAuth={testingAuth || clusters === null}
       title={
         numClusters > 1
           ? t('Authentication: {{ clusterName }}', { clusterName: displayClusterName })
           : t('Authentication')
       }
       error={error}
-      oauthUrl={`${getAppUrl()}oidc?cluster=${encodeURIComponent(clusterName)}${
-        rancherSSO ? '' : '&popup=true'
-      }`}
+      oauthUrl={`${getAppUrl()}oidc?${oidcParams}`}
       clusterAuthType={clusterAuthType}
       rancherSSO={rancherSSO}
       oidcTokenRejected={oidcTokenRejected}

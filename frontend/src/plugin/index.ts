@@ -430,8 +430,7 @@ function handlePluginRunError(error: unknown, packageName: string, packageVersio
  * @param headers Headers to send with the request.
  * @param consume Reads and transforms the response before the deadline.
  * @param deadline Absolute timestamp after which no more attempts are made.
- * @param baseDelayMs Initial delay before first retry (default 50ms).
- * @param maxDelayMs Maximum delay per retry (default 1000ms).
+ * @param options Optional limit for retry attempts and legacy plugin manifests.
  * @returns A promise that resolves to the consumed response.
  */
 async function fetchWithRetry<T>(
@@ -439,9 +438,10 @@ async function fetchWithRetry<T>(
   headers: HeadersInit,
   consume: (response: Response) => Promise<T>,
   deadline: number,
-  baseDelayMs = 50,
-  maxDelayMs = 1000
+  options: { acceptNotFound?: boolean; maxAttempts?: number } = {}
 ): Promise<T> {
+  const baseDelayMs = 50;
+  const maxDelayMs = 1000;
   let attempt = 0;
   let lastErr: unknown;
   while (Date.now() < deadline) {
@@ -450,7 +450,11 @@ async function fetchWithRetry<T>(
         url,
         headers,
         async response => {
-          if (!response.ok) throw new Error(`HTTP error: ${response.status}`);
+          if (!response.ok && !(options.acceptNotFound && response.status === 404)) {
+            throw Object.assign(new Error(`HTTP error: ${response.status}`), {
+              status: response.status,
+            });
+          }
           return consume(response);
         },
         deadline - Date.now()
@@ -458,7 +462,7 @@ async function fetchWithRetry<T>(
     } catch (err) {
       lastErr = err;
       const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
+      if (remaining <= 0 || attempt + 1 >= (options.maxAttempts ?? Infinity)) break;
 
       const wait = Math.min(baseDelayMs * Math.pow(2, attempt), maxDelayMs, remaining);
       attempt++;
@@ -514,61 +518,56 @@ export async function fetchAndExecutePlugins(
     settingsPackages
   );
 
-  // Extract paths for fetching plugin files
-  const pluginPaths = pluginMetadataList.map(metadata => metadata.path);
-
-  const sourcesPromise = Promise.all(
-    pluginPaths.map(path =>
-      fetchPluginResource(
-        `${getAppUrl()}${path}/main.js`,
-        headers,
-        response => response.text(),
-        remainingStartupTime(deadline)
-      )
-    )
-  );
-
-  const packageInfosPromise = await Promise.all<PluginInfo>(
-    pluginPaths.map((path, index) =>
-      fetchPluginResource(
-        `${getAppUrl()}${path}/package.json`,
-        headers,
-        async response => {
-          if (!response.ok) {
-            if (response.status !== 404) {
-              return Promise.reject(response);
-            } else {
+  // 每个插件独立下载，保留启动时间给已经成功的插件注册路由。
+  const downloadDeadline = Date.now() + remainingStartupTime(deadline) * 0.75;
+  const downloads = await Promise.allSettled(
+    pluginMetadataList.map(async metadata => {
+      const base = `${getAppUrl()}${metadata.path}`;
+      const [source, info] = await Promise.all([
+        fetchWithRetry(`${base}/main.js`, headers, response => response.text(), downloadDeadline, {
+          maxAttempts: 3,
+        }),
+        fetchWithRetry<PluginInfo>(
+          `${base}/package.json`,
+          headers,
+          async response => {
+            if (response.status === 404) {
               console.warn(
-                'Missing package.json. ' +
-                  `Please upgrade the plugin ${path}` +
-                  ' by running "headlamp-plugin extract" again.' +
-                  ' Please use headlamp-plugin >= 0.8.0'
+                `Missing package.json for ${metadata.path}. Re-extract it using headlamp-plugin.`
               );
-              return {
-                name: path.split('/').slice(-1)[0],
-                version: '0.0.0',
-                author: 'unknown',
-                description: '',
-                type: pluginMetadataList[index].type,
-                source: pluginMetadataList[index].source,
-                folderName: pluginMetadataList[index].name,
-              };
+              return { name: metadata.name, version: '0.0.0', author: 'unknown', description: '' };
             }
-          }
-          return response.json().then(json => ({
-            ...json,
-            type: pluginMetadataList[index].type,
-            source: pluginMetadataList[index].source,
-            folderName: pluginMetadataList[index].name,
-          }));
-        },
-        remainingStartupTime(deadline)
-      )
-    )
+            return response.json();
+          },
+          downloadDeadline,
+          { acceptNotFound: true, maxAttempts: 3 }
+        ),
+      ]);
+      return {
+        path: metadata.path,
+        source,
+        info: { ...info, type: metadata.type, source: metadata.source, folderName: metadata.name },
+      };
+    })
   );
-
-  const sources = await sourcesPromise;
-  const packageInfos = await packageInfosPromise;
+  const unavailable: PluginInfo[] = [];
+  const loaded = downloads.flatMap((download, index) => {
+    if (download.status === 'fulfilled') return [download.value];
+    const metadata = pluginMetadataList[index];
+    handlePluginRunError(download.reason, metadata.name, '');
+    const saved = settingsPackages.find(
+      item => item.type === metadata.type && (item.folderName || item.name) === metadata.name
+    );
+    if (saved) unavailable.push({ ...saved, isLoaded: false });
+    return [];
+  });
+  if (downloads.length && !loaded.length) {
+    const failure = downloads.find(download => download.status === 'rejected');
+    if (failure?.status === 'rejected') throw failure.reason;
+  }
+  const pluginPaths = loaded.map(plugin => plugin.path);
+  const sources = loaded.map(plugin => plugin.source);
+  const packageInfos = loaded.map(plugin => plugin.info);
   const permissionSecrets = await beforePluginStartupDeadline(permissionSecretsPromise, deadline);
   // Update settings to include all plugin versions (by name + type)
   let updatedSettingsPackages = updateSettingsPackages(packageInfos, settingsPackages);
@@ -577,7 +576,11 @@ export async function fetchAndExecutePlugins(
   updatedSettingsPackages = applyPluginPriority(updatedSettingsPackages);
 
   // Notify settings of changes
-  onSettingsChange([...updatedSettingsPackages, ...dormantDevelopmentPluginSettings]);
+  onSettingsChange([
+    ...updatedSettingsPackages,
+    ...unavailable,
+    ...dormantDevelopmentPluginSettings,
+  ]);
 
   // Can set this to a semver version range like '>=0.8.0-alpha.3'.
   // '' means all versions.
@@ -606,7 +609,11 @@ export async function fetchAndExecutePlugins(
   }
 
   // Update settings with compatibility info
-  onSettingsChange([...updatedSettingsPackages, ...dormantDevelopmentPluginSettings]);
+  onSettingsChange([
+    ...updatedSettingsPackages,
+    ...unavailable,
+    ...dormantDevelopmentPluginSettings,
+  ]);
 
   // Filter to only execute plugins that should be loaded
   // A plugin is executed if:
